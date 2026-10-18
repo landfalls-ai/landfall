@@ -30,6 +30,11 @@
 .wr-state-pill[data-ended='true'] {
   color: var(--t2);
 }
+/* A phone's pill: a dot and the short severity, so the title keeps the row. */
+.wr-state-pill--compact {
+  gap: 5px;
+  padding: 3px 8px;
+}
 /* A pill with no popover behind it (an archived room): a label, not a control. */
 .wr-state-pill--static,
 .wr-state-pill--static:hover {

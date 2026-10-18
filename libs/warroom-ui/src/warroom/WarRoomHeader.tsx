@@ -42,6 +42,7 @@ import {
 } from '../ds';
 import { href } from '../navigation';
 import { fmtClock, fmtDuration, fmtTime } from '../lib/format';
+import { isEndedStatus } from '../lib/incidentEnd';
 import { useElapsed } from '../lib/useElapsed';
 import { DIAGNOSIS_FOCUS_MAX } from '../api/warroom';
 import type { LifecycleStage } from '../api/incidents';
@@ -144,11 +145,14 @@ export function StartInvestigation({ onStart, variant, label, title, small = fal
 export function StartInvestigationButton({
   onStart,
   label,
+  icon,
   defaultOpen,
 }: {
   onStart(input?: StartInput): void;
   /** The visible word. A short one ("Start") keeps `Start investigation` as its accessible name. */
   label: string;
+  /** What a header with no room for the word shows instead (`.wr-header[data-tight]`). */
+  icon?: string;
   /** Open on first render. For tests and screenshots. */
   defaultOpen?: boolean;
 }): React.ReactElement {
@@ -168,7 +172,12 @@ export function StartInvestigationButton({
       className="wr-start-pop"
       trigger={
         <Button variant="primary" small aria-label={label === 'Start investigation' ? undefined : 'Start investigation'}>
-          {label}
+          <span className="wr-act-label">{label}</span>
+          {icon && (
+            <span className="wr-act-icon" aria-hidden="true">
+              {icon}
+            </span>
+          )}
         </Button>
       }
     >
@@ -476,6 +485,11 @@ export function WarRoomHeader({
   const roomWidth = useWarroomStore((s) => s.roomWidth);
   const density: HeaderDensity = headerDensity(width ?? roomWidth);
   const phone = density === 'phone';
+  // A phone row that cannot spare the words: under 380 px, or under 420 once the room has ended (its
+  // pill then names the status and the button is the longer "Reopen"). Start and Resolve show an icon,
+  // keep their name for assistive tech, and the title keeps its room instead of anything being clipped.
+  const rowWidth = width ?? roomWidth;
+  const tight = phone && rowWidth > 0 && (rowWidth < 380 || (isEndedStatus(status) && rowWidth < 420));
   const elapsed = useElapsed(openedAt, endedAt);
   const name = title?.trim() || null;
   const titleHover = displayId === null ? undefined : [displayId, name, description?.trim() || null].filter(Boolean).join(' · ');
@@ -513,7 +527,7 @@ export function WarRoomHeader({
   // menu. An archived room with nothing to show offers nothing here (#1132). A phone keeps only
   // the button, short, and none of the status words (the chat's run row says it).
   const investigationNode = canStart ? (
-    <StartInvestigationButton onStart={onStart} label={phone ? 'Start' : 'Start investigation'} />
+    <StartInvestigationButton onStart={onStart} label={phone ? 'Start' : 'Start investigation'} icon={phone ? '▶' : undefined} />
   ) : phone ? null : investigation === 'running' ? (
     <span className="wr-investigation" data-state="running" role="status">
       <AgentMark /> Agent investigating…
@@ -534,7 +548,7 @@ export function WarRoomHeader({
   ) : null;
 
   return (
-    <header className="wr-header" data-density={density}>
+    <header className="wr-header" data-density={density} data-tight={tight ? 'true' : undefined}>
       <BackLink slug={slug} withWord={density === 'wide'} />
       <div className="wr-title" title={titleHover} aria-busy={displayId === null}>
         {displayId === null ? (
@@ -572,6 +586,7 @@ export function WarRoomHeader({
         recovered={recovered}
         before={popoverBefore}
         defaultOpen={statePillDefaultOpen}
+        compact={phone}
       />
       {!timerInPopover && timer}
       {density === 'wide' && category !== null && <CategoryBadge category={category} confirmed={categoryConfirmed} small />}

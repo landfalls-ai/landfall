@@ -122,8 +122,37 @@
 }
 .wr-header[data-density='phone'] .wr-title {
   flex: 1 1 0;
+  min-width: 0;
   max-width: none;
   font-size: 14px;
+}
+/* A phone's controls never shrink or clip: back, the pill, the action and the menu keep their size and
+   the title is what gives way. */
+.wr-header[data-density='phone'] > :not(.wr-title),
+.wr-header[data-density='phone'] .wr-header-right > * {
+  flex: 0 0 auto;
+}
+/* Start, Resolve and Reopen show words, or an icon where the row has no room (`WarRoomHeader` sets
+   data-tight: under 380 px, or under 420 once the room has ended). The word stays for assistive tech. */
+.wr-act-icon {
+  display: none;
+}
+.wr-header[data-tight='true'] .wr-act-icon {
+  display: inline;
+}
+.wr-header[data-tight='true'] .wr-act-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.wr-header[data-tight='true'] .wr-header-right .ds-btn {
+  min-width: 32px;
+  padding-left: 8px;
+  padding-right: 8px;
+  justify-content: center;
 }
 .wr-header-back {
   min-width: 32px;

@@ -374,7 +374,7 @@ describe('WarRoomHeader — density by width', () => {
     expect(closed).toContain('data-density="phone"');
     // The row's one action: a short "Start" whose accessible name is the full one (FR-015).
     expect(closed).toContain('ds-btn--primary');
-    expect(closed).toMatch(/aria-label="Start investigation"[^>]*>Start</);
+    expect(closed).toMatch(/aria-label="Start investigation"[^>]*><span class="wr-act-label">Start</);
     expect(count(closed, '>Start<')).toBe(1);
     // Resolve is in the popover, not also in the row; the rest of the row stays bare.
     expect(closed).not.toContain('RESOLVE');
@@ -414,6 +414,49 @@ describe('WarRoomHeader — density by width', () => {
       <WarRoomHeader {...baseProps} width={390} investigation="running" status="open" resolveSlot={<i>RESOLVE</i>} />,
     );
     expect(html.indexOf('RESOLVE')).toBeLessThan(html.indexOf('aria-label="More actions"'));
+  });
+
+  it('shows a compact pill on a phone: a dot and the short severity, with the whole state kept in its name and popover', () => {
+    const phone = renderToStaticMarkup(<WarRoomHeader {...baseProps} width={390} proposedSeverity="sev3" status="open" stage="triggered" />);
+    expect(phone).toContain('wr-state-pill--compact');
+    expect(phone).toContain('ds-dot');
+    expect(phone).toMatch(/data-testid="severity-chip"[^>]*aria-hidden="true">SEV3</);
+    // The words the row has no room for are not in the face (the face is aria-hidden), only in the name.
+    expect(phone).not.toMatch(/aria-hidden="true">SEV3 proposed</);
+    expect(phone).not.toContain('class="wr-state-word"');
+    expect(phone).toContain('<span class="wr-state-sr">Live, SEV3 proposed · Triggered</span>');
+    const open = renderToStaticMarkup(<WarRoomHeader {...baseProps} width={390} proposedSeverity="sev3" status="open" stage="triggered" statePillDefaultOpen />);
+    expect(open).toContain('data-testid="state-full"');
+    expect(open.split('SEV3 proposed · Triggered').length - 1).toBe(2); // the name and the first line of the popover
+    // Wide and full rows keep the whole face.
+    for (const width of [828, 1200]) {
+      const wide = renderToStaticMarkup(<WarRoomHeader {...baseProps} width={width} proposedSeverity="sev3" status="open" stage="triggered" />);
+      expect(wide).not.toContain('wr-state-pill--compact');
+      expect(wide).toContain('SEV3 proposed');
+      expect(wide).toContain('class="wr-state-word"');
+    }
+  });
+
+  it('an ended room keeps its status in the compact pill, since that is a state and not a stage', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} width={390} severity="sev2" status="resolved" />);
+    expect(html).toMatch(/class="wr-state-word" aria-hidden="true">Resolved</);
+    expect(html).toContain('SEV2 · Resolved');
+  });
+
+  it('swaps the row action for an icon where there is no room: under 380 px, or under 420 once ended', () => {
+    const tight = (width: number, extra: object = {}): string =>
+      renderToStaticMarkup(<WarRoomHeader {...baseProps} width={width} status="open" resolveSlot={<i>RESOLVE</i>} {...extra} />);
+    // Start keeps its words in the DOM (visually hidden when tight) and gains the icon.
+    expect(tight(360)).toContain('data-tight="true"');
+    expect(tight(360)).toContain('class="wr-act-icon" aria-hidden="true">▶<');
+    expect(tight(360)).toMatch(/aria-label="Start investigation"/);
+    expect(tight(379)).toContain('data-tight="true"');
+    expect(tight(390)).not.toContain('data-tight');
+    expect(tight(400, { status: 'resolved' })).toContain('data-tight="true"');
+    expect(tight(430, { status: 'resolved' })).not.toContain('data-tight');
+    // Wider rows never use it, nor does an unmeasured header.
+    expect(tight(760)).not.toContain('data-tight');
+    expect(renderToStaticMarkup(<WarRoomHeader {...baseProps} />)).not.toContain('data-tight');
   });
 
   it('never repeats Start investigation in the menu on any width', () => {
@@ -516,5 +559,19 @@ describe('WarRoomHeader stylesheet (FR-011, FR-014)', () => {
   it('.wr-header is one row: it does not wrap', () => {
     const m = /\.wr-header\s*\{([^}]*)\}/.exec(css());
     expect(m![1]).toMatch(/flex-wrap:\s*nowrap/);
+  });
+
+  it('a phone row never clips its controls: they keep their size and the title is what shrinks', () => {
+    const sheet = css();
+    const title = /\.wr-header\[data-density='phone'\] \.wr-title\s*\{([^}]*)\}/.exec(sheet);
+    expect(title).not.toBeNull();
+    expect(title![1]).toMatch(/flex:\s*1 1 0/);
+    expect(title![1]).toMatch(/min-width:\s*0/);
+    const fixed = /\.wr-header\[data-density='phone'\] > :not\(\.wr-title\),\s*\.wr-header\[data-density='phone'\] \.wr-header-right > \*\s*\{([^}]*)\}/.exec(sheet);
+    expect(fixed).not.toBeNull();
+    expect(fixed![1]).toMatch(/flex:\s*0 0 auto/);
+    // The tight row shows the icon and hides the word from the eye only.
+    expect(sheet).toMatch(/\.wr-header\[data-tight='true'\] \.wr-act-icon\s*\{\s*display:\s*inline/);
+    expect(sheet).toMatch(/\.wr-header\[data-tight='true'\] \.wr-act-label\s*\{[^}]*clip:/);
   });
 });

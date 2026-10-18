@@ -18,6 +18,14 @@ describe('statePillText', () => {
     expect(t.ended).toBe(false);
   });
 
+  it('carries the short severity and the whole state in words for the compact pill', () => {
+    const t = statePillText({ severity: null, proposedSeverity: 'sev3', status: 'open', stage: null });
+    expect(t.severity?.short).toBe('SEV3');
+    expect(t.full).toBe('SEV3 proposed · Triggered');
+    expect(statePillText({ severity: 'sev2', status: 'resolved' }).full).toBe('SEV2 · Resolved');
+    expect(statePillText({ status: 'open', stage: 'converging' }).full).toBe('No severity · Converging');
+  });
+
   it('the severity of record wins and wears its tone', () => {
     expect(statePillText({ severity: 'sev1', proposedSeverity: 'sev3', status: 'open', stage: 'converging' })).toMatchObject({
       severity: { text: 'SEV1', tone: 'danger', proposed: false },
@@ -124,6 +132,32 @@ describe('<StatePill>', () => {
     expect(open).toContain('The room is still open.');
     const ended = renderToStaticMarkup(<StatePill status="resolved" recovered={recovered} defaultOpen />);
     expect(ended).not.toContain('state-recovered-line');
+  });
+
+  it('compact: a severity dot and the short severity, the whole state in its name and the popover (phone)', () => {
+    const html = renderToStaticMarkup(<StatePill severity="sev1" status="open" stage="converging" live compact />);
+    expect(html).toContain('wr-state-pill--compact');
+    expect(html).toContain('ds-dot--danger');
+    expect(html).toContain('ds-dot--pulse');
+    expect(html).toContain('>SEV1<');
+    expect(html).not.toContain('class="wr-state-word"'); // the stage is not in the face, only in the name
+    expect(html).toContain('<span class="wr-state-sr">Live, SEV1 · Converging</span>');
+    expect(html).toContain('aria-haspopup="dialog"');
+    const open = renderToStaticMarkup(<StatePill severity="sev1" status="open" stage="converging" compact defaultOpen />);
+    expect(open).toContain('data-testid="state-full"');
+    expect(open).toContain('SEV1 · Converging</p>');
+    // Not live and not set: a plain dot and "No sev".
+    const unset = renderToStaticMarkup(<StatePill status="open" compact />);
+    expect(unset).not.toContain('ds-dot--pulse');
+    expect(unset).toContain('>No sev<');
+    expect(unset).toContain('No severity · Triggered');
+  });
+
+  it('compact on an ended room says the status in the face and never pulses', () => {
+    const html = renderToStaticMarkup(<StatePill severity="sev2" status="resolved" live compact />);
+    expect(html).toContain('>Resolved</span>');
+    expect(html).not.toContain('ds-dot--pulse');
+    expect(html).toContain('SEV2 · Resolved');
   });
 
   it('is a plain label, not a popover trigger, when nothing would be inside (an archived room)', () => {
