@@ -135,6 +135,17 @@ const MEMORY_STEPS = [
   },
 ];
 
+const MEMORY_LEARNS = [
+  {
+    title: 'It suggests what to improve',
+    body: 'Each resolved incident ends with recommendations: what to change, how to tell it is done, its priority, and the incident and lesson it came from. They collect in one Improvements list where anyone can assign an owner, link their own tracker, and mark one done or dismissed. Landfall tracks them and never makes the change.',
+  },
+  {
+    title: 'It discovers your architecture',
+    body: 'Incidents reveal resources and the dependencies between them. The brain draws what came from your cloud inventory and documents as known, and what it only pieced together from incidents as assumed. Select any resource or link to see the incidents and quoted findings behind it.',
+  },
+];
+
 const FEATURES = [
   {
     title: 'Live war room',
@@ -373,9 +384,7 @@ export function App(): React.ReactElement {
         <section className="lf-hero lf-scan" id="hero">
           <div className="lf-container lf-hero-grid">
             <div>
-              <div className="lf-eyebrow">
-                For on-call, SRE, NOC and SOC teams
-              </div>
+              <div className="lf-eyebrow">For on-call, SRE, NOC and SOC teams</div>
               <h1 className="lf-h1">Five channels. Five harnesses. Zero shared context.</h1>
               <p className="lf-lead">
                 The shared context layer for live incidents. Each responder&apos;s favorite harness,
@@ -619,10 +628,9 @@ export function App(): React.ReactElement {
                 decoding="async"
               />
               <figcaption>
-                <span className="lf-fig-label">The dynamic canvas</span>
-                A dashboard the room builds from findings as they land: a stat, a chart, a map, a table,
-                a timeline, a log stream and a flagged line of config. Anyone can reshape it by
-                asking in the chat.
+                <span className="lf-fig-label">The dynamic canvas</span>A dashboard the room builds
+                from findings as they land: a stat, a chart, a map, a table, a timeline, a log
+                stream and a flagged line of config. Anyone can reshape it by asking in the chat.
               </figcaption>
             </figure>
             <figure className="lf-figure lf-figure--shot lf-figure--wide">
@@ -636,9 +644,9 @@ export function App(): React.ReactElement {
               />
               <figcaption>
                 <span className="lf-fig-label">Claude Code mod</span>
-                Run /landfall and the investigation opens beside your conversation: your vote, who is
-                here and what their agents are doing, the shared wall and the latest events. The band
-                and status line stay under the prompt.
+                Run /landfall and the investigation opens beside your conversation: your vote, who
+                is here and what their agents are doing, the shared wall and the latest events. The
+                band and status line stay under the prompt.
               </figcaption>
             </figure>
             <figure className="lf-figure lf-figure--shot lf-figure--wide lf-figure--desktop">
@@ -707,6 +715,14 @@ export function App(): React.ReactElement {
                 </Card>
               ))}
             </div>
+            <div className="lf-grid lf-grid-2 lf-memory-learns">
+              {MEMORY_LEARNS.map((m) => (
+                <Card key={m.title} raised>
+                  <h3 className="lf-card-title">{m.title}</h3>
+                  <p className="lf-card-body">{m.body}</p>
+                </Card>
+              ))}
+            </div>
             <div className="lf-figure-pair lf-figure-pair--shots lf-figure-pair--brain">
               <figure className="lf-figure">
                 <img
@@ -718,9 +734,9 @@ export function App(): React.ReactElement {
                   decoding="async"
                 />
                 <figcaption>
-                  <span className="lf-fig-label">The wiki</span>
-                  A lesson the learning pass wrote after a resolved incident, with its maturity, its
-                  evidence and the pages that link to it.
+                  <span className="lf-fig-label">The wiki</span>A lesson the learning pass wrote
+                  after a resolved incident, with its maturity, its evidence and the pages that link
+                  to it.
                 </figcaption>
               </figure>
               <figure className="lf-figure">

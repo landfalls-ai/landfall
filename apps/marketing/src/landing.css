@@ -697,7 +697,7 @@
   .lf-memory-grid {
     gap: 8px;
   }
-    }
+}
 @media (max-width: 620px) {
   .lf-section {
     padding: 44px 0;
@@ -727,7 +727,7 @@
     padding: 10px 12px;
     font-size: 13px;
   }
-    .lf-intro {
+  .lf-intro {
     margin-bottom: 28px;
   }
   /* Headings use the full width on a phone. At 20ch the wide pixel face broke
@@ -776,4 +776,7 @@
     grid-template-columns: 1fr;
     gap: 16px;
   }
+}
+.lf-memory-learns {
+  margin-top: 24px;
 }
