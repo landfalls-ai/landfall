@@ -12,6 +12,50 @@ export interface AuditQueryFilter {
   incidentId?: string;
   /** Feature 20260904-091743. */
   outcome?: 'allowed' | 'denied';
+  /** specs/20261018-ui-overhaul (R7): leave out machine-generated, repeating traffic. */
+  routine?: 'hide';
+}
+
+/**
+ * specs/20261018-ui-overhaul (research R7): request paths that clients call on a
+ * timer, so their audit rows are routine traffic rather than something a person
+ * did. The global audit interceptor records `targetId` as the request's
+ * `originalUrl` (`libs/observability/src/audit/audit.interceptor.ts`) and these
+ * callers send no query string, so a suffix match is exact. Chosen from the real
+ * distribution (local, 2026-10-18): edge heartbeats alone were ~54k rows, then
+ * widget data refreshes, presence, the cluster agent's poll and heartbeat, and
+ * the room's polled on-call resolution. Token issuance and signal reads are NOT
+ * here: they are security-relevant even when frequent.
+ */
+export const ROUTINE_AUDIT_TARGET_SUFFIXES: readonly string[] = [
+  '/edge/heartbeat',
+  '/edge/presence/heartbeat',
+  '/edge/presence/leave',
+  '/widgets/data',
+  '/agents/v1/heartbeat',
+  '/agents/v1/poll',
+  '/oncall/schedule-resolution',
+];
+
+/** The tenant-scoped `where` for a filter. Pure, so the filter rules are unit-tested. */
+export function auditWhere(tenantId: string, filter: AuditQueryFilter): Prisma.AuditLogEntryWhereInput {
+  const where: Prisma.AuditLogEntryWhereInput = { tenantId };
+  if (filter.actorId) where.actorId = filter.actorId;
+  if (filter.actorType) where.actorType = filter.actorType as Prisma.AuditLogEntryWhereInput['actorType'];
+  if (filter.outcome) where.outcome = filter.outcome;
+  if (filter.incidentId) where.metadata = { path: ['incidentId'], equals: filter.incidentId };
+  if (filter.from || filter.to) {
+    const occurredAt: Prisma.DateTimeFilter = {};
+    if (filter.from) occurredAt.gte = filter.from;
+    if (filter.to) occurredAt.lte = filter.to;
+    where.occurredAt = occurredAt;
+  }
+  // `NOT [a, b]` is "neither a nor b"; rows with no targetId (signal reads,
+  // mapping passes) compare as null, not true, so they are explicitly kept.
+  if (filter.routine === 'hide') {
+    where.OR = [{ targetId: null }, { NOT: ROUTINE_AUDIT_TARGET_SUFFIXES.map((suffix) => ({ targetId: { endsWith: suffix } })) }];
+  }
+  return where;
 }
 
 export interface AuditPageOptions {
@@ -140,19 +184,9 @@ export class AuditQueryService {
   }
 
   private where(tenantId: string, filter: AuditQueryFilter): Prisma.AuditLogEntryWhereInput {
-    const where: Prisma.AuditLogEntryWhereInput = { tenantId };
-    if (filter.actorId) where.actorId = filter.actorId;
-    if (filter.actorType) where.actorType = filter.actorType as Prisma.AuditLogEntryWhereInput['actorType'];
-    if (filter.outcome) where.outcome = filter.outcome;
-    if (filter.incidentId) where.metadata = { path: ['incidentId'], equals: filter.incidentId };
-    if (filter.from || filter.to) {
-      const occurredAt: Prisma.DateTimeFilter = {};
-      if (filter.from) occurredAt.gte = filter.from;
-      if (filter.to) occurredAt.lte = filter.to;
-      where.occurredAt = occurredAt;
-    }
-    return where;
+    return auditWhere(tenantId, filter);
   }
+
 
   /** `users` is a global table (no RLS), the same read `IncidentsService` does to stamp names. */
   private async withDisplayNames(tx: Prisma.TransactionClient, items: AuditLogEntry[]): Promise<AuditLogEntry[]> {
@@ -222,5 +256,6 @@ function serializableFilter(filter: AuditQueryFilter): Record<string, string> {
   if (filter.actorType) out.actorType = filter.actorType;
   if (filter.outcome) out.outcome = filter.outcome;
   if (filter.incidentId) out.incidentId = filter.incidentId;
+  if (filter.routine) out.routine = filter.routine;
   return out;
 }
