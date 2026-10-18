@@ -115,6 +115,24 @@ export function isLegacyArchitectureView(value: string | undefined): boolean {
   return value === 'architecture';
 }
 
+/** The hop for such an address. It replaces the old address in history, so Back leaves it behind instead of looping. */
+export function leaveLegacyArchitectureView(slug: string): void {
+  orgHost().navigate(href.architecture(slug), { replace: true });
+}
+
+/**
+ * The address after choosing a view. The view is always written, so a phone that chose the
+ * map keeps it; the wiki's own address (its page, a lesson or an incident it was asked to
+ * find) leaves with it. The open thought belongs to the map and the list only: Wiki and
+ * Improvements do not read it, so it leaves the address there and comes back with the list.
+ */
+export function viewQueryPatch(next: SecondBrainView, selectedId: string | null): Record<string, string | undefined> {
+  const thought = next === 'map' || next === 'list' ? (selectedId ?? undefined) : undefined;
+  return next === 'wiki'
+    ? { view: next, thought }
+    : { view: next, thought, page: undefined, entry: undefined, incident: undefined };
+}
+
 /** The map needs about 700px, so a phone opens the list. */
 const PHONE_QUERY = '(max-width: 719px)';
 
@@ -245,18 +263,12 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
 
   // An old link to the architecture view lands on the Architecture page.
   useEffect(() => {
-    if (legacyArchitecture) orgHost().navigate(href.architecture(slug));
+    if (legacyArchitecture) leaveLegacyArchitectureView(slug);
   }, [legacyArchitecture, slug]);
 
   const setView = (next: SecondBrainView): void => {
     setViewState(next);
-    // The view is always written, so a phone that chose the map keeps it; the
-    // wiki's own address (its page, a lesson or an incident it was asked to find) leaves with it.
-    orgHost().writeQuery(
-      next === 'wiki'
-        ? { view: next }
-        : { view: next, page: undefined, entry: undefined, incident: undefined },
-    );
+    orgHost().writeQuery(viewQueryPatch(next, selectedId));
   };
   const setSelectedId = (id: string | null): void => {
     setSelectedState(id);

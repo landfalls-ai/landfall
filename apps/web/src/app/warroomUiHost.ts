@@ -139,7 +139,7 @@ export function installOrgUiHost(): void {
       signIn: href.signIn,
     },
     handleLinkClick,
-    navigate: (to) => navigate(to),
+    navigate: (to, options) => navigate(to, options),
     openExternal: (url) => {
       window.location.href = url;
     },

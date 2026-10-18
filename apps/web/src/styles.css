@@ -386,11 +386,25 @@ button[type='submit']:disabled[aria-busy='true'],
   border-color: var(--accent);
 }
 
+.org-select-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
 .org-select-name {
   font-weight: 600;
 }
 
-/* The role, as a small tag at the end of the row; the address is in a tooltip. */
+/* The address, quiet under the name: it tells two organizations of the same name apart. */
+.org-select-slug {
+  color: var(--muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+/* The role, as a small tag at the end of the row. */
 .org-select-role {
   flex: none;
   padding: 0.1rem 0.5rem;

@@ -195,17 +195,30 @@ describe('choose an organization', () => {
     />,
   );
 
-  it('has no subtitle, shows the role as a small tag, and keeps the address out of the row', () => {
+  it('has no subtitle, shows the role as a small tag, and prints the address under the name', () => {
     expect(text(html)).not.toContain('Pick an organization to continue');
     expect(html).toContain('<span class="org-select-role">admin</span>');
     expect(html).toContain('<span class="org-select-role">member</span>');
-    expect(html).not.toContain('zz-acme-slug');
     expect(html).not.toContain('org-select-meta');
     expect(text(html)).toContain('+ New organization');
   });
 
-  it('puts the address in a tooltip', () => {
-    expect(src('../../onboarding/SelectOrganization.tsx')).toContain('<Tooltip content={`Address: ${org.slug}`}');
+  it('prints the address as visible text, not only in a tooltip, so two organizations of one name differ', () => {
+    expect(html).toContain('<span class="org-select-name">Acme</span><span class="org-select-slug">zz-acme-slug</span>');
+    expect(html).toContain('<span class="org-select-name">Globex</span><span class="org-select-slug">zz-globex-slug</span>');
+    expect(src('../../onboarding/SelectOrganization.tsx')).not.toContain('<Tooltip');
+    const twins = renderToStaticMarkup(
+      <SelectOrganization
+        organizations={[
+          { slug: 'acme', name: 'Acme', role: 'admin' } as never,
+          { slug: 'acme-staging', name: 'Acme', role: 'member' } as never,
+        ]}
+        onSelect={noop}
+        onCreateNew={noop}
+      />,
+    );
+    expect(text(twins)).toContain('Acme acme admin');
+    expect(text(twins)).toContain('Acme acme-staging member');
   });
 });
 

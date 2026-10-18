@@ -5,10 +5,11 @@
 // a new organization".
 //
 // specs/20261018-ui-overhaul T078: no subtitle under the title (it restated
-// it). Each row is the organization's name with the person's role as a small
-// tag; the address ("acme") is in a tooltip, not printed under every name.
+// it). Each row is the organization's name over its address ("acme") in quiet
+// small type, with the person's role as a small tag. The address is printed, not
+// hidden in a tooltip: two organizations can share a name, and a tooltip does not
+// open on touch.
 import React from 'react';
-import { Tooltip } from '@landfall/warroom-ui';
 import type { MyOrganization } from '../api';
 
 interface SelectOrganizationProps {
@@ -28,16 +29,17 @@ export function SelectOrganization({
       <ul className="org-select-list">
         {organizations.map((org) => (
           <li key={org.slug}>
-            <Tooltip content={`Address: ${org.slug}`} side="right">
-              <button
-                type="button"
-                className="org-select-item"
-                onClick={() => onSelect(org.slug)}
-              >
+            <button
+              type="button"
+              className="org-select-item"
+              onClick={() => onSelect(org.slug)}
+            >
+              <span className="org-select-text">
                 <span className="org-select-name">{org.name}</span>
-                {org.role ? <span className="org-select-role">{org.role}</span> : null}
-              </button>
-            </Tooltip>
+                <span className="org-select-slug">{org.slug}</span>
+              </span>
+              {org.role ? <span className="org-select-role">{org.role}</span> : null}
+            </button>
           </li>
         ))}
       </ul>

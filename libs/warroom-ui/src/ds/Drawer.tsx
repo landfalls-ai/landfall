@@ -26,8 +26,9 @@
 // Enter close the drawer just opened. Focusing the title reads the dialog's name
 // once, and Tab then goes to the first control in the body.
 //
-// Esc: a hand-rolled layer inside the drawer (a Menu, a marked popover) gets the
-// key first and the drawer yields (`yieldEscapeToInnerLayer`, see `layers.ts`).
+// Esc: `escapeThisLayer` (see `layers.ts`). A hand-rolled layer inside the drawer (a Menu,
+// a marked popover) gets the key first and the drawer yields; otherwise the drawer closes and
+// stops the key, so a hand-rolled layer around it stays open.
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { escapeThisLayer } from './layers';

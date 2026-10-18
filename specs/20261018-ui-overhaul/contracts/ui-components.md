@@ -20,9 +20,12 @@ the Phase 1 pre-merge review, findings 2, 3 and 6):
   inside a Drawer would close the Drawer and its form). A hand-rolled layer inside a Radix layer
   must be marked, and must close itself on Esc: a ds `Menu` list is `.ds-menu`; `SidePanel` and the
   room header's severity, resolve and category popovers carry `data-ds-layer` while open.
-  `Modal`, `Drawer` and `Popover` pass `yieldEscapeToInnerLayer` (`ds/layers.ts`) as
-  `onEscapeKeyDown`, which yields when the key's target is inside either marker. Any new
-  hand-rolled layer that can sit inside a Modal, Drawer or Popover follows the same rule.
+  `Modal`, `Drawer` and `Popover` pass `escapeThisLayer` (`ds/layers.ts`) as `onEscapeKeyDown`,
+  which yields when the key's target is inside either marker (a hand-rolled layer inside a ds
+  Radix layer still gets the key first). Otherwise the Radix layer closes and stops the key, so a
+  hand-rolled layer around it (the Connect `Dialog`, a SidePanel, the docked Architecture aside)
+  does not close too. Any new hand-rolled layer that can sit inside or around a Modal, Drawer or
+  Popover follows the same rule.
 - **Disabled means unavailable, busy means in progress, and they look different.** `disabled` is a
   dashed outline with no fill: "you cannot do this yet" (a title not typed, a form with errors).
   `<Button busy>` sets `disabled` and `aria-busy="true"`, and the button keeps its variant's fill,

@@ -5,8 +5,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   BusinessProcessesBody,
+  bulkConfirmFailureText,
   calibrationText,
   catalogHealthText,
+  confirmEach,
   profileSummary,
   systemsText,
   type BusinessProcessesHandlers,
@@ -308,5 +310,37 @@ describe('subscriptions (v2 slice 6)', () => {
     const html = renderSubs(process({ subscriptions: [] }), false);
     expect(text(html)).not.toContain('Updates go to');
     expect(html).not.toContain('aria-label="Updates"');
+  });
+});
+
+describe('confirmEach (bulk "Confirm selected")', () => {
+  it('confirms every id when all go through', async () => {
+    const seen: string[] = [];
+    const outcome = await confirmEach(new Set(['a', 'b']), async (id) => void seen.push(id));
+    expect(seen).toEqual(['a', 'b']);
+    expect(outcome).toEqual({ confirmed: ['a', 'b'], failed: 0 });
+  });
+
+  it('keeps going past a failure, and reports which went through, how many did not, and the first reason', async () => {
+    const outcome = await confirmEach(['a', 'b', 'c', 'd'], async (id) => {
+      if (id === 'b') throw new Error('forbidden');
+      if (id === 'd') throw new Error('conflict');
+    });
+    expect(outcome.confirmed).toEqual(['a', 'c']);
+    expect(outcome.failed).toBe(2);
+    expect((outcome.firstError as Error).message).toBe('forbidden');
+  });
+
+  it('says how many failed, of how many, in one sentence a person can act on', async () => {
+    const outcome = await confirmEach(['a', 'b', 'c'], async (id) => {
+      if (id !== 'a') throw new Error('Failed to fetch');
+    });
+    expect(bulkConfirmFailureText(outcome)).toBe(
+      "2 of 3 processes could not be confirmed. Couldn't reach the server. Check your connection and try again.",
+    );
+    const single = await confirmEach(['a'], async () => {
+      throw new Error('You need to be an administrator to do that.');
+    });
+    expect(bulkConfirmFailureText(single)).toBe('1 of 1 process could not be confirmed. You need to be an administrator to do that.');
   });
 });

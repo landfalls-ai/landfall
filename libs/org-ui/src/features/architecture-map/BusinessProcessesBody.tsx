@@ -15,6 +15,7 @@
 import React, { useState } from 'react';
 import { Badge, Button, DataTable, Drawer, EmptyState, Field, InfoTip, Menu, Notice, type DataTableColumn } from '@landfall/warroom-ui';
 import { SectionHeader } from '../shared/SectionHeader';
+import { humanizeApiError } from '../org/apiErrors';
 import { PROCESS_QUESTIONS, type CatalogFinding, type ProcessCalibrationView, type BusinessProcessInput, type BusinessProcessLinkView, type BusinessProcessView, type QuestionnaireAnswer } from '../../api';
 
 export interface TechnicalElementOption {
@@ -66,6 +67,35 @@ export function calibrationText(c: ProcessCalibrationView | undefined, incidents
 }
 
 /** Plain words for each catalog finding (specs/20261017-business-impact-v2 slice 4). */
+/** What a bulk confirm did: the ids that went through, how many did not, and the first reason. */
+export interface BulkConfirmOutcome {
+  confirmed: string[];
+  failed: number;
+  firstError?: unknown;
+}
+
+/** Confirm each id on its own, so one failure neither stops the rest nor hides which went through. */
+export async function confirmEach(ids: Iterable<string>, confirm: (id: string) => Promise<unknown>): Promise<BulkConfirmOutcome> {
+  const outcome: BulkConfirmOutcome = { confirmed: [], failed: 0 };
+  for (const id of ids) {
+    try {
+      await confirm(id);
+      outcome.confirmed.push(id);
+    } catch (e) {
+      if (outcome.failed === 0) outcome.firstError = e;
+      outcome.failed += 1;
+    }
+  }
+  return outcome;
+}
+
+/** The one sentence a partly failed bulk confirm leaves on the page. */
+export function bulkConfirmFailureText(outcome: BulkConfirmOutcome): string {
+  const total = outcome.confirmed.length + outcome.failed;
+  const head = `${outcome.failed} of ${total} ${total === 1 ? 'process' : 'processes'} could not be confirmed.`;
+  return `${head} ${humanizeApiError(outcome.firstError, 'Try again.')}`;
+}
+
 export const FINDING_TEXT: Record<CatalogFinding, string> = {
   'no-links': 'Not linked to any system, so no incident can show it.',
   'unconfirmed-links': 'Some links are inferred and not yet confirmed.',
@@ -549,6 +579,7 @@ export function BusinessProcessesBody({
   const [dialog, setDialog] = useState<'add' | 'questions' | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
+  const [confirmFailure, setConfirmFailure] = useState<string | null>(null);
 
   const inferredIds = processes.filter((p) => p.confidence !== 'established').map((p) => p.id);
   const allInferredSelected = inferredIds.length > 0 && inferredIds.every((id) => selected.has(id));
@@ -565,9 +596,12 @@ export function BusinessProcessesBody({
 
   const confirmSelected = async (): Promise<void> => {
     setConfirming(true);
+    setConfirmFailure(null);
     try {
-      for (const id of selected) await handlers.confirm(id);
-      setSelected(new Set());
+      const outcome = await confirmEach(selected, handlers.confirm);
+      // What went through leaves the selection; what did not stays, so one press retries it.
+      setSelected(new Set([...selected].filter((id) => !outcome.confirmed.includes(id))));
+      if (outcome.failed > 0) setConfirmFailure(bulkConfirmFailureText(outcome));
     } finally {
       setConfirming(false);
     }
@@ -621,7 +655,7 @@ export function BusinessProcessesBody({
   const action = isAdmin ? (
     <>
       {selected.size > 0 && (
-        <Button small variant="outline" disabled={busy || confirming} onClick={() => void confirmSelected()}>
+        <Button small variant="outline" busy={busy || confirming} onClick={() => void confirmSelected()}>
           Confirm selected ({selected.size})
         </Button>
       )}
@@ -636,6 +670,7 @@ export function BusinessProcessesBody({
     <div className="am-biz">
       <SectionHeader title={`Business processes (${processes.length})`} info={<InfoTip label="About business processes">{SECTION_HELP}</InfoTip>} action={action} />
       {health && <Notice tone="warning">{health}</Notice>}
+      {confirmFailure && <Notice tone="danger">{confirmFailure}</Notice>}
 
       <DataTable
         label="Business processes"

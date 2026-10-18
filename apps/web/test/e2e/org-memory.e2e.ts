@@ -387,6 +387,12 @@ test.describe('the company second brain', () => {
     await page.goto(brain('&view=architecture'));
     await expect.poll(() => new URL(page.url()).searchParams.get('tab')).toBe('architecture');
     await expect(page.getByRole('tab', { name: 'Graph' })).toHaveAttribute('aria-selected', 'true');
+    // The hop replaced the old address, so Back leaves it behind instead of looping through it.
+    await page.goBack();
+    await expect(page).toHaveURL(/tab=grandbo/);
+    expect(new URL(page.url()).searchParams.get('view')).not.toBe('architecture');
+    await page.goForward();
+    await expect.poll(() => new URL(page.url()).searchParams.get('tab')).toBe('architecture');
 
     await expect(page.getByRole('group', { name: 'Architecture graph: 9 resources and 7 dependencies.' })).toBeVisible();
     // The key is a popover now.

@@ -55,7 +55,8 @@ export function AddElementDialog({
           </Button>
           <Button
             variant="primary"
-            disabled={busy || !elementKey.trim() || !title.trim()}
+            disabled={!elementKey.trim() || !title.trim()}
+            busy={busy}
             onClick={async () => {
               setError(null);
               try {
@@ -116,7 +117,8 @@ export function AddRelationshipDialog({
           </Button>
           <Button
             variant="primary"
-            disabled={busy || !fromElementId || !toElementId || fromElementId === toElementId}
+            disabled={!fromElementId || !toElementId || fromElementId === toElementId}
+            busy={busy}
             onClick={async () => {
               setError(null);
               try {

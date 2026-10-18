@@ -56,6 +56,40 @@ export type ArchitectureView = 'graph' | 'list' | 'sources' | 'business';
 
 const VIEW_IDS: readonly ArchitectureView[] = ['graph', 'list', 'sources', 'business'];
 
+const textOf = (snapshot: Record<string, unknown>, key: string): string | undefined => {
+  const value = snapshot[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+};
+
+/**
+ * What a conflict is about, in words. The target is usually in the live map; when it
+ * is not (it was superseded, deleted, or is the incoming one) the two snapshots the
+ * conflict carries still name it. Never a raw id, so a list of conflicts can be told apart.
+ */
+export function conflictTargetLabel(
+  c: ArchitectureConflictView,
+  elementsById: ReadonlyMap<string, ArchitectureElementView>,
+  relationshipsById: ReadonlyMap<string, ArchitectureRelationshipView>,
+): string {
+  const existing = c.existingSnapshot;
+  const incoming = c.incomingSnapshot as Record<string, unknown>;
+  if (c.targetType === 'element') {
+    return (
+      elementsById.get(c.targetId)?.title ??
+      textOf(existing, 'title') ??
+      textOf(incoming, 'title') ??
+      textOf(existing, 'elementKey') ??
+      textOf(incoming, 'elementKey') ??
+      'An element'
+    );
+  }
+  const r = relationshipsById.get(c.targetId);
+  const from = r?.fromElementId ?? textOf(existing, 'fromElementId') ?? textOf(incoming, 'fromElementId');
+  const to = r?.toElementId ?? textOf(existing, 'toElementId') ?? textOf(incoming, 'toElementId');
+  if (!from || !to) return 'A dependency';
+  return `${elementsById.get(from)?.title ?? 'A resource'} depends on ${elementsById.get(to)?.title ?? 'a resource'}`;
+}
+
 /** The panel docks beside the view from this viewport width (breakpoints.ts: regular). */
 const DOCK_MIN_WIDTH = 1280;
 /** Under this the page opens on the List: a graph is a poor first screen on a phone. */
@@ -276,12 +310,7 @@ export function ArchitectureMapPage({ slug, isAdmin }: { slug: string; isAdmin: 
   const elementsById = useMemo(() => new Map<string, ArchitectureElementView>(map.elements.map((e) => [e.id, e])), [map.elements]);
   const relationshipsById = useMemo(() => new Map<string, ArchitectureRelationshipView>(map.relationships.map((r) => [r.id, r])), [map.relationships]);
 
-  const conflictLabel = (c: ArchitectureConflictView): string => {
-    if (c.targetType === 'element') return elementsById.get(c.targetId)?.title ?? 'An element';
-    const r = relationshipsById.get(c.targetId);
-    if (!r) return 'A dependency';
-    return `${elementsById.get(r.fromElementId)?.title ?? 'A resource'} depends on ${elementsById.get(r.toElementId)?.title ?? 'a resource'}`;
-  };
+  const conflictLabel = (c: ArchitectureConflictView): string => conflictTargetLabel(c, elementsById, relationshipsById);
 
   const filters: PictureFilters = useMemo(() => ({ types, assumedOnly, query, showAll }), [types, assumedOnly, query, showAll]);
 

@@ -27,8 +27,9 @@
 // next to a string title wins, for the rare case where the visible heading is
 // shorter than the name a screen reader should hear.
 //
-// Esc: a hand-rolled layer inside the Modal (a Menu, a marked popover) gets the
-// key first and the Modal yields (`yieldEscapeToInnerLayer`, see `layers.ts`).
+// Esc: `escapeThisLayer` (see `layers.ts`). A hand-rolled layer inside the Modal (a Menu,
+// a marked popover) gets the key first and the Modal yields; otherwise the Modal closes and
+// stops the key, so a hand-rolled layer around it stays open.
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { escapeThisLayer } from './layers';

@@ -4,8 +4,8 @@
 // `enabled={false}` for guest and edge-scoped sessions. "Not now" hides it for
 // the session; saving the details removes it for good.
 import React, { useEffect, useRef, useState } from 'react';
-import { Button } from '@landfall/warroom-ui';
-import { handleLinkClick, href } from '../../host';
+import { Button, LinkButton } from '@landfall/warroom-ui';
+import { href } from '../../host';
 import { dismissContactReminder, isContactReminderDismissed, shouldRemind, useContactPrompt } from './useContactPrompt';
 import './contact.css';
 
@@ -32,9 +32,10 @@ export function ContactBanner({ slug, onDismiss }: { slug: string; onDismiss: ()
     <div ref={ref} className="ct-banner" role="status" data-testid="contact-banner">
       <span className="ct-banner-text">{REMINDER_TEXT}</span>
       <span className="ct-banner-actions">
-        <a className="button" href={target} onClick={(e) => handleLinkClick(e, target)}>
+        {/* The ds LinkButton hands the click to the host's link handler, as every other in-app link does. */}
+        <LinkButton variant="primary" small href={target}>
           Add contact details
-        </a>
+        </LinkButton>
         <Button small variant="ghost" onClick={onDismiss}>
           Not now
         </Button>

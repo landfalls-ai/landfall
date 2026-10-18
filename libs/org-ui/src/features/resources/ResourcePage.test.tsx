@@ -60,12 +60,14 @@ describe('<ResourcePage>', () => {
     expect(html).not.toContain('Triggered these incidents');
   });
 
-  it('writes times as "3 days ago", with the exact time on hover, never a full date and time', () => {
+  it('writes times as "3 days ago", with the exact time on hover and as hidden text, never a visible full date and time', () => {
     const html = render(view.key, view);
     expect(text(html)).toContain('3 days ago');
     expect(text(html)).toContain('2 weeks ago');
-    expect(html).toMatch(/<time class="rp-incident-date" dateTime="[^"]+" title="[^"]+">3 days ago<\/time>/);
-    expect(text(html)).not.toMatch(/\d{1,2}\/\d{1,2}\/\d{2,4}, \d/);
+    expect(html).toMatch(/<time class="rp-incident-date" dateTime="[^"]+" title="[^"]+">3 days ago<span class="ds-table-sr">, [^<]+<\/span><\/time>/);
+    // What a sighted reader sees: the hidden exact time is not part of it.
+    const seen = html.replace(/<span class="ds-table-sr">[^<]*<\/span>/g, '');
+    expect(text(seen)).not.toMatch(/\d{1,2}\/\d{1,2}\/\d{2,4}, \d/);
   });
 
   it('shows the entity chip, and the entity\'s own name as the heading only when it has one', () => {

@@ -8,8 +8,8 @@
 // person who presses Esc to close a menu inside a Drawer would lose the whole
 // form. The rule: a hand-rolled layer inside a Radix layer marks its root with
 // `data-ds-layer` while it is open (the ds `Menu` list carries `.ds-menu`), and
-// `Modal`, `Drawer` and `Popover` pass `yieldEscapeToInnerLayer` as their
-// `onEscapeKeyDown`, so the Radix layer yields and the inner layer closes first.
+// `Modal`, `Drawer` and `Popover` pass `escapeThisLayer` as their `onEscapeKeyDown`,
+// which starts with `yieldEscapeToInnerLayer`, so the Radix layer yields and the inner layer closes first.
 // The marked layer must close itself on Escape.
 //
 // The other way round: a Radix layer (an InfoTip, a Popover) inside a

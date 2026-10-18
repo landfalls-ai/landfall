@@ -973,9 +973,10 @@ export function PostmortemPage({
       tab="postmortem"
       actions={
         <>
-          <Tooltip content="Share a copy into the room">
+          {/* The label says what happens: a copy of the record goes into the room, where everyone there sees it. */}
+          <Tooltip content="Share a copy of this record into the room as a file">
             <Button small onClick={() => exportFile.mutate()} disabled={!post} busy={exportFile.isPending}>
-              {exportFile.isSuccess ? '✓ Shared to room' : exportFile.isPending ? 'Exporting…' : 'Export to file'}
+              {exportFile.isSuccess ? '✓ Shared to room' : exportFile.isPending ? 'Sharing…' : 'Share to room'}
             </Button>
           </Tooltip>
           <Badge tone="accent">Draft</Badge>

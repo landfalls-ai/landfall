@@ -491,15 +491,16 @@ describe('<PostmortemPage> grouped layout (specs/20261018-ui-overhaul T077)', ()
     expect(text).not.toContain('Executive summary');
   });
 
-  it('puts one Draft pill beside Save draft, and a Share-a-copy tooltip on Export', () => {
+  it('puts one Draft pill beside Save draft, and says on the button that Share to room puts a copy in the room', () => {
     const html = renderPage();
     const actions = html.slice(html.indexOf('data-testid="doc-actions"'), html.indexOf('data-testid="doc-actions"') + 1200);
     expect((html.match(/>Draft</g) ?? []).length).toBe(1);
     expect(actions.indexOf('>Draft<')).toBeLessThan(actions.indexOf('Save draft'));
-    expect(actions).toContain('Export to file');
-    // the tooltip's words live on the trigger's accessible description once it opens; its source string is pinned here
+    // The consequence is in the visible label (a tooltip does not open on touch); the tooltip only adds the longer form.
+    expect(actions).toContain('>Share to room<');
+    expect(actions).not.toContain('Export to file');
     const source = readFileSync(resolve(__dirname, './PostmortemPage.tsx'), 'utf8');
-    expect(source).toContain('<Tooltip content="Share a copy into the room">');
+    expect(source).toContain('<Tooltip content="Share a copy of this record into the room as a file">');
   });
 
   it('shows the counters on one line, in plain words', () => {

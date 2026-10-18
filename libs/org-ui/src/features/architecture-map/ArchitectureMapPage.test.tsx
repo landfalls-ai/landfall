@@ -222,10 +222,40 @@ describe('<ArchitectureMapPage> open conflicts', () => {
   });
 
   it('never prints a raw id for a conflict whose target is gone', () => {
-    const gone = [{ ...CONFLICTS[0], targetId: '7f0d404c-e65e-4de7-82b4-3808f99e2709' }];
+    const gone = [{ ...CONFLICTS[0], targetId: '7f0d404c-e65e-4de7-82b4-3808f99e2709', existingSnapshot: {}, incomingSnapshot: {} }];
     const html = page('list', true, { conflicts: gone });
     expect(html).not.toContain('7f0d404c');
     expect(text(html)).toContain('An element');
+  });
+
+  it('names a conflict whose target is gone from its snapshots: existing title, then incoming title, then the key', () => {
+    const goneId = '7f0d404c-e65e-4de7-82b4-3808f99e2709';
+    const gone = (existingSnapshot: Record<string, unknown>, incomingSnapshot: Record<string, unknown>) => ({
+      ...CONFLICTS[0],
+      targetId: goneId,
+      existingSnapshot,
+      incomingSnapshot,
+    });
+    const label = (c: ReturnType<typeof gone>): string => {
+      const html = page('list', true, { conflicts: [c] });
+      expect(html).not.toContain('7f0d404c');
+      return text(html);
+    };
+    expect(label(gone({ title: 'search-index', elementKey: 'service:search' }, { title: 'search-v2' }))).toContain('search-index');
+    expect(label(gone({}, { title: 'search-v2', elementKey: 'service:search' }))).toContain('search-v2');
+    const byKey = label(gone({}, { elementKey: 'service:search' }));
+    expect(byKey).toContain('service:search');
+    expect(byKey).not.toContain('An element');
+  });
+
+  it('names a dependency that is not in the live list from the element ids its snapshot carries', () => {
+    const gone = [{
+      ...CONFLICTS[1],
+      targetId: 'rel-gone',
+      existingSnapshot: { fromElementId: 'el-checkout', toElementId: 'el-db' },
+      incomingSnapshot: { absent: true as const },
+    }];
+    expect(text(page('graph', true, { conflicts: gone }))).toContain('checkout-api depends on payments-db');
   });
 
   it('shows three and offers the rest', () => {

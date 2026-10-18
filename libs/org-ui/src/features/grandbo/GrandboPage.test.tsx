@@ -19,9 +19,9 @@
 // elsewhere" menu, which a string render shows closed.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { orgHost } from '../../host';
+import { configureOrgUi, orgHost } from '../../host';
 import type { GrandboEntry } from '../../api';
-import { GrandboPage, SECOND_BRAIN_INFO, SECOND_BRAIN_VIEWS, SecondBrainTitleInfo, ThoughtRow, isLegacyArchitectureView, statusTone, viewFromQuery, wikiHrefForThought } from './GrandboPage';
+import { GrandboPage, SECOND_BRAIN_INFO, SECOND_BRAIN_VIEWS, SecondBrainTitleInfo, ThoughtRow, isLegacyArchitectureView, leaveLegacyArchitectureView, statusTone, viewFromQuery, viewQueryPatch, wikiHrefForThought } from './GrandboPage';
 import { P_POOL, POOL_PAGE, VAULT_TREE } from './wiki/vault.fixtures';
 import { CANARY, ENTRIES, FROM_INCIDENT, IMPROVEMENTS, NAT, OLD_CANARY, PICTURE, POOL, POOL_DETAIL } from './learning.fixtures';
 
@@ -197,6 +197,27 @@ describe('GrandboPage', () => {
     expect(html).toContain('Open the Architecture page');
     expect(html).not.toContain('Architecture picture:');
     expect(html).not.toContain('aria-label="How to show the second brain"');
+  });
+
+  it('keeps the open thought in the address on the map and the list, and drops it on the Wiki and Improvements', () => {
+    expect(viewQueryPatch('map', 't1')).toMatchObject({ view: 'map', thought: 't1', page: undefined, entry: undefined, incident: undefined });
+    expect(viewQueryPatch('list', 't1').thought).toBe('t1');
+    expect(viewQueryPatch('list', null).thought).toBeUndefined();
+    expect(viewQueryPatch('wiki', 't1')).toEqual({ view: 'wiki', thought: undefined });
+    expect(viewQueryPatch('improvements', 't1')).toMatchObject({ view: 'improvements', thought: undefined, page: undefined });
+  });
+
+  it('the hop to the Architecture page replaces the old address, so Back does not return to it', () => {
+    const base = orgHost();
+    const navigate = jest.fn();
+    configureOrgUi({ ...base, navigate });
+    try {
+      leaveLegacyArchitectureView('acme');
+    } finally {
+      configureOrgUi(base);
+    }
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/?org=1&slug=acme&tab=architecture', { replace: true });
   });
 
   it('the Improvements view is a table by priority, in the same toolbar', () => {

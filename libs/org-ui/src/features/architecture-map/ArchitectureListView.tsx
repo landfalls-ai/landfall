@@ -7,6 +7,7 @@ import React, { useMemo } from 'react';
 import { DataTable, EmptyState, StatusDot, type DataTableColumn } from '@landfall/warroom-ui';
 import { SectionHeader } from '../shared/SectionHeader';
 import { exactTime, relativeTime } from '../shared/relativeTime';
+import { ExactTimeSr } from '../shared/ExactTimeSr';
 import {
   architectureAgeDays,
   type ArchitectureElementType,
@@ -79,6 +80,7 @@ function SeenCell({ lastObservedAt }: { lastObservedAt: string }): React.ReactEl
     >
       {relativeTime(lastObservedAt)}
       {stale ? ', stale' : ''}
+      <ExactTimeSr iso={lastObservedAt} />
     </time>
   );
 }

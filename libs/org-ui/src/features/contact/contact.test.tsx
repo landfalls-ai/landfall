@@ -147,6 +147,9 @@ describe('reminder banner', () => {
     expect(html).toContain(esc(REMINDER_TEXT));
     expect(html).toContain('href="/me/acme?tab=contact"');
     expect(html).toContain('Not now');
+    // One compact line: the small ds primary link, not the legacy big pill with its top margin.
+    expect(html).toMatch(/<a class="ds-btn ds-btn--primary ds-btn--sm" href="\/me\/acme\?tab=contact">Add contact details<\/a>/);
+    expect(html).not.toContain('class="button"');
     expect(html).toContain('role="status"');
   });
 

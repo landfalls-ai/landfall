@@ -18,6 +18,7 @@ import { getResourcePage, type IncidentRefView, type ResourcePageView } from '..
 import { handleLinkClick, href, orgHost } from '../../host';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { exactTime, relativeTime } from '../shared/relativeTime';
+import { ExactTimeSr } from '../shared/ExactTimeSr';
 import './resources.css';
 
 export interface ResourcePageProps {
@@ -32,11 +33,12 @@ function parseKey(key: string): { kind: string; id: string } | null {
   return { kind: key.slice(0, i), id: key.slice(i + 1) };
 }
 
-/** "3 days ago", with the exact time on hover and for assistive technology. */
+/** "3 days ago", with the exact time on hover and as hidden text for assistive technology. */
 function When({ iso, className }: { iso: string; className: string }): React.ReactElement {
   return (
     <time className={className} dateTime={iso} title={exactTime(iso)}>
       {relativeTime(iso) || iso}
+      <ExactTimeSr iso={iso} />
     </time>
   );
 }

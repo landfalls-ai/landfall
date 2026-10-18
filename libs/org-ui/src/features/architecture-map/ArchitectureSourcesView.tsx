@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, DataTable, Drawer, EmptyState, Modal, Notice, type DataTableColumn, type MenuItemSpec, type Tone } from '@landfall/warroom-ui';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { exactTime, relativeTime } from '../shared/relativeTime';
+import { ExactTimeSr } from '../shared/ExactTimeSr';
 import { downloadArchitectureSource, getArchitectureSource, type ArchitectureDomain, type ArchitectureSourceStatus, type ArchitectureSourceView } from '../../api';
 
 const SOURCE_STATUS_TONE: Record<ArchitectureSourceStatus, Tone> = {
@@ -79,6 +80,7 @@ function SourceDetail({ slug, source }: { slug: string; source: ArchitectureSour
         {source.supersedesSourceId && <span className="am-fact">Revision of an earlier document</span>}
         <time className="am-fact am-fact--quiet" dateTime={source.createdAt} title={exactTime(source.createdAt)}>
           {uploadedText(source)}
+          <ExactTimeSr iso={source.createdAt} />
         </time>
       </div>
       {source.secretsRedactedCount > 0 && (
@@ -131,6 +133,7 @@ export function ArchitectureSourcesView({ slug, isAdmin, sources, isLoading, err
       cell: (s) => (
         <time dateTime={s.createdAt} title={exactTime(s.createdAt)}>
           {uploadedText(s)}
+          <ExactTimeSr iso={s.createdAt} />
         </time>
       ),
     },
@@ -195,7 +198,7 @@ export function ArchitectureSourcesView({ slug, isAdmin, sources, isLoading, err
             </Button>
             <Button
               variant="danger"
-              disabled={removing}
+              busy={removing}
               onClick={async () => {
                 await onRemove(deleting.id);
                 setDeleting(null);

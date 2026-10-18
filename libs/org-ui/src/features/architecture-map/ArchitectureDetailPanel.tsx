@@ -16,6 +16,7 @@ import React, { useState } from 'react';
 import { Button, Field } from '@landfall/warroom-ui';
 import { ConfirmAction } from '../shared/ConfirmAction';
 import { exactTime, relativeTime } from '../shared/relativeTime';
+import { ExactTimeSr } from '../shared/ExactTimeSr';
 import type {
   ArchitectureElementType,
   ArchitectureElementView,
@@ -154,7 +155,8 @@ export function ElementEditForm({
         <Button
           variant="primary"
           small
-          disabled={busy || !title.trim()}
+          disabled={!title.trim()}
+          busy={busy}
           onClick={() =>
             onSave({
               title: title.trim(),
@@ -231,6 +233,7 @@ export function ArchitectureDetailPanel({
         {lastObservedAt && (
           <time className="am-fact am-fact--quiet" dateTime={lastObservedAt} title={exactTime(lastObservedAt)}>
             Seen {relativeTime(lastObservedAt)}
+            <ExactTimeSr iso={lastObservedAt} />
           </time>
         )}
       </div>

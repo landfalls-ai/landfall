@@ -63,12 +63,18 @@ export interface DocFrameProps {
   doc: { note?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode };
 }
 
+export interface NavigateOptions {
+  replace?: boolean;
+}
+
 export interface OrgHost {
   href: OrgRoutes;
   /** Intercept an internal link click, as `WarRoomHost.handleLinkClick` does. */
   handleLinkClick(event: React.MouseEvent<HTMLAnchorElement>, href: string | undefined): void;
-  /** Go to an in-app route (one `href` above produced). */
-  navigate(href: string): void;
+  /** Go to an in-app route (one `href` above produced). `replace` is for a
+   * redirect-style hop, so the address the person came from does not become a
+   * Back stop; the panel keeps no history and ignores it. */
+  navigate(href: string, options?: NavigateOptions): void;
   /** A real top-level navigation to somewhere that is not this app (GitHub's
    * install flow, an IdP's test page): the browser follows it; the panel
    * opens the system browser. */
@@ -157,8 +163,8 @@ export function handleLinkClick(event: React.MouseEvent<HTMLAnchorElement>, to: 
   orgHost().handleLinkClick(event, to);
 }
 
-export function navigate(to: string): void {
-  orgHost().navigate(to);
+export function navigate(to: string, options?: NavigateOptions): void {
+  orgHost().navigate(to, options);
 }
 
 /** Convenience over `readQuery`/`writeQuery` for the one key most pages use. */
