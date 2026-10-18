@@ -53,7 +53,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { finishDemo, getDemoStatus } from '../api';
-import { Button, LinkButton, Notice } from '@landfall/warroom-ui';
+import { Notice } from '@landfall/warroom-ui';
 import { href, orgHost, readSection, setSection } from '../host';
 import { MembersPanel } from '../members/MembersPanel';
 import { SloPanel } from '../features/org/SloPanel';
@@ -135,8 +135,6 @@ function writeSectionToUrl(section: SettingsSection): void {
  * the Edge panel — either way the page receives it as a prop. */
 export function coerceTab(requested: string | null | undefined): Tab {
   return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
-}
-
 }
 
 export type OrgDashboardTab = Tab;
