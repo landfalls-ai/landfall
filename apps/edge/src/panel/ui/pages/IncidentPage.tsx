@@ -315,7 +315,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
         attentionItems={attention.votesAwaited.map((v) => v.statement)}
         onOpenAttention={onOpenAttention}
         stageSlot={
-          <StageControl stage={meta.stage} archived={archived} pending={stageCtl.pending} error={stageCtl.error} onAdvance={stageCtl.advance} compact />
+          <StageControl stage={meta.stage} archived={archived} ended={closedLike} pending={stageCtl.pending} error={stageCtl.error} onAdvance={stageCtl.advance} compact />
         }
         resolveSlot={
           <ResolveControl

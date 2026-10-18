@@ -1,0 +1,2026 @@
+[
+  {
+    "name": "home",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 159,
+    "longParas": 4,
+    "helperSamples": [
+      "Spin up a safe, simulated incident and walk a teammate through connecting their CLI and co",
+      "No open improvements. One appears when a learning review recommends it after an incident.",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele"
+    ],
+    "buttons": 2,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 2.5,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "helper 159 > 120",
+      "4 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "incidents",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 0,
+    "longParas": 0,
+    "helperSamples": [],
+    "buttons": 1,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 3.2,
+    "pass": false,
+    "failures": [
+      "overflow"
+    ]
+  },
+  {
+    "name": "oncall",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 175,
+    "longParas": 4,
+    "helperSamples": [
+      "Build schedules and escalation policies here. On-call comes from the connected on-call pro",
+      "A policy says who is paged first, how long to wait, and who is paged next. Each step can p",
+      "Rules decide which policy an alert pages. The first rule that matches wins, so order matte",
+      "Describe a sample alert to see which rule it would reach. Nothing is paged."
+    ],
+    "buttons": 11,
+    "primaries": 5,
+    "titles": 1,
+    "screens": 2.4,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "helper 175 > 120",
+      "4 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "integrations",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 60,
+    "longParas": 2,
+    "helperSamples": [
+      "Connect the systems your agents investigate with. Reads go through the credential wall, La",
+      "✦ Test validates live against the provider (approve on ✓); Save persists the config (secre"
+    ],
+    "buttons": 30,
+    "primaries": 2,
+    "titles": 1,
+    "screens": 4.4,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "2 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "marketplace",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 27,
+    "longParas": 1,
+    "helperSamples": [
+      "Data sources your investigators can read from. Uninstalling a source hides it from every i"
+    ],
+    "buttons": 38,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 3.9,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "vendor-status",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 31,
+    "longParas": 1,
+    "helperSamples": [
+      "Watch a third party's own published status and, when it intersects something your Architec"
+    ],
+    "buttons": 4,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "brain-map",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 113,
+    "longParas": 3,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after",
+      "The centre is where you are. Each branch is something this organization has learned about.",
+      "A dotted outline marks a seedling: a thought only one incident supports so far. A heavier "
+    ],
+    "buttons": 15,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.9,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "3 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "brain-list",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 31,
+    "longParas": 1,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after"
+    ],
+    "buttons": 19,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 2.6,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "brain-wiki",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 212,
+    "longParas": 3,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after",
+      "This vault is the Company second brain of Local Investigation Harness: what the organizati",
+      "It holds 6 lessons in force and 3 retired, 3 resources, 0 reviewed incidents and 0 improve",
+      "Everything outside notes/ is generated and is replaced the next time you download the vaul"
+    ],
+    "buttons": 10,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 4.1,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "helper 212 > 120",
+      "3 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "brain-improvements",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 73,
+    "longParas": 2,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after",
+      "What the learning reviews recommend. Landfall tracks these here and never applies a change",
+      "No open improvements. One appears here when a learning review recommends it."
+    ],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "2 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "architecture",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 27,
+    "longParas": 1,
+    "helperSamples": [
+      "Every service, dependency, and data store your organization has documented. It is extracte"
+    ],
+    "buttons": 28,
+    "primaries": 9,
+    "titles": 2,
+    "screens": 2.7,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 26,
+    "longParas": 1,
+    "helperSamples": [
+      "When on, people without a Landfall account can join a war room as named guests via a share"
+    ],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-members",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 0,
+    "longParas": 0,
+    "helperSamples": [],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-security",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 125,
+    "longParas": 4,
+    "helperSamples": [
+      "Customer federation (your own identity provider and verified email domains) is not enabled",
+      "SCIM user provisioning is not turned on for your organization yet. Any existing provisioni",
+      "The older Keycloak-brokered method. New setups should use Single sign-on below — this stay",
+      "Your own connected assistants and API keys live under Your settings."
+    ],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.5,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "helper 125 > 120",
+      "4 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-maintenance",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 72,
+    "longParas": 1,
+    "helperSamples": [
+      "Silence automated alerts for a defined time and scope — a nightly staging deploy, a planne",
+      "At least one of the two fields above is required — a window narrows, it never silences eve",
+      "What was silenced, by which window, and when — retained like the organization’s other audi"
+    ],
+    "buttons": 12,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 2,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-governance",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 336,
+    "longParas": 7,
+    "helperSamples": [
+      "Claims — findings, hypotheses, causal claims and directives, never ordinary chat — are sta",
+      "Findings and proposals wait in the main-context widget until they earn admission.",
+      "Nothing is held; the widget shows what the gate would have held, so you can judge the fric",
+      "Every claim enters the shared context immediately, labeled \"gate off\" in its history."
+    ],
+    "buttons": 12,
+    "primaries": 1,
+    "titles": 5,
+    "screens": 3.3,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "helper 336 > 120",
+      "7 paragraph(s) over 20 words",
+      "5 titles"
+    ]
+  },
+  {
+    "name": "settings-workflows",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 162,
+    "longParas": 5,
+    "helperSamples": [
+      "Configure what happens automatically at each stage of an incident's lifecycle — which conn",
+      "Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never r",
+      "Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never r",
+      "Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never r"
+    ],
+    "buttons": 16,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 2.9,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "helper 162 > 120",
+      "5 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-agent",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 110,
+    "longParas": 1,
+    "helperSamples": [
+      "Beacon is Landfall's investigating agent. You can add your own investigation guidance belo",
+      "These always apply, unmodified, regardless of anything added below — they are not part of ",
+      "97/20,000 · current: v1 · per-component sections and the version history are under Setting"
+    ],
+    "buttons": 12,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 4.6,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-audit",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": true,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 13,
+    "longParas": 0,
+    "helperSamples": [
+      "Every security-relevant action in this organization, newest first. Exports are recorded he"
+    ],
+    "buttons": 14,
+    "primaries": 2,
+    "titles": 1,
+    "screens": 7.8,
+    "pass": false,
+    "failures": [
+      "overflow"
+    ]
+  },
+  {
+    "name": "me-profile",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 12,
+    "longParas": 0,
+    "helperSamples": [
+      "This is how your name appears to everyone in the war room."
+    ],
+    "buttons": 2,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "overflow"
+    ]
+  },
+  {
+    "name": "me-contact",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 79,
+    "longParas": 2,
+    "helperSamples": [
+      "Used when you are on call, so a page reaches you the way you prefer.",
+      "Start with + and your country code. Only you and your organization's admins can see your p",
+      "Calls and texts are not sent yet. Your number is kept for when they are, and pages follow ",
+      "A second email is used like your account email. When a page goes to it, the address is rec"
+    ],
+    "buttons": 7,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "2 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "me-assistants",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 24,
+    "longParas": 1,
+    "helperSamples": [
+      "Add this URL to Claude to get a read-only view of your incidents. You will be asked to sig"
+    ],
+    "buttons": 1,
+    "primaries": 0,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "me-api-keys",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 31,
+    "longParas": 1,
+    "helperSamples": [
+      "A personal, long-lived credential for scripts, CI jobs, or any headless use of the CLI — f"
+    ],
+    "buttons": 1,
+    "primaries": 0,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "room",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 61,
+    "longParas": 0,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\n✦ Built by Beacon · ask in chat to reshape it\n2 wid",
+      "✦ Built by Beacon · ask in chat to reshape it\n2 widgets",
+      "Landfall does not apply fixes. When one is applied outside Landfall, record what was done ",
+      "Blast radius: n/a — no action proposed · Undo: n/a — no action proposed"
+    ],
+    "buttons": 7,
+    "primaries": 0,
+    "titles": 0,
+    "screens": 1,
+    "pass": false,
+    "failures": [
+      "overflow"
+    ]
+  },
+  {
+    "name": "room-context",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 0,
+    "longParas": 0,
+    "helperSamples": [],
+    "buttons": 7,
+    "primaries": 0,
+    "titles": 0,
+    "screens": 1,
+    "pass": false,
+    "failures": [
+      "overflow"
+    ]
+  },
+  {
+    "name": "room-postmortem",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 134,
+    "longParas": 3,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\nA draft built from the timeline · edit it before yo",
+      "A draft built from the timeline · edit it before you share it\nExport to file\nSave draft",
+      "No root cause has been established yet. 0 participants contributed; 2 widgets were built.",
+      "This incident has not been resolved yet. The second brain learns from it once it is."
+    ],
+    "buttons": 7,
+    "primaries": 4,
+    "titles": 1,
+    "screens": 1,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "helper 134 > 120",
+      "3 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "room-comms",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 104,
+    "longParas": 1,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\nDrafted from the room's current state · nothing is ",
+      "Drafted from the room's current state · nothing is sent until a person approves it",
+      "Drafted from the room's current state · nothing is sent until a person approves it",
+      "Built from the incident's title, severity, status and the findings the room has admitted. "
+    ],
+    "buttons": 1,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "home",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 159,
+    "longParas": 4,
+    "helperSamples": [
+      "Spin up a safe, simulated incident and walk a teammate through connecting their CLI and co",
+      "No open improvements. One appears when a learning review recommends it after an incident.",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele"
+    ],
+    "buttons": 2,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 2,
+    "pass": false,
+    "failures": [
+      "helper 159 > 120",
+      "4 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "incidents",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 0,
+    "longParas": 0,
+    "helperSamples": [],
+    "buttons": 1,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 2.7,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "oncall",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 175,
+    "longParas": 4,
+    "helperSamples": [
+      "Build schedules and escalation policies here. On-call comes from the connected on-call pro",
+      "A policy says who is paged first, how long to wait, and who is paged next. Each step can p",
+      "Rules decide which policy an alert pages. The first rule that matches wins, so order matte",
+      "Describe a sample alert to see which rule it would reach. Nothing is paged."
+    ],
+    "buttons": 11,
+    "primaries": 5,
+    "titles": 1,
+    "screens": 2.1,
+    "pass": false,
+    "failures": [
+      "helper 175 > 120",
+      "4 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "integrations",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 60,
+    "longParas": 2,
+    "helperSamples": [
+      "Connect the systems your agents investigate with. Reads go through the credential wall, La",
+      "✦ Test validates live against the provider (approve on ✓); Save persists the config (secre"
+    ],
+    "buttons": 30,
+    "primaries": 2,
+    "titles": 1,
+    "screens": 4.1,
+    "pass": false,
+    "failures": [
+      "2 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "marketplace",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 27,
+    "longParas": 1,
+    "helperSamples": [
+      "Data sources your investigators can read from. Uninstalling a source hides it from every i"
+    ],
+    "buttons": 38,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 2.3,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "vendor-status",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 31,
+    "longParas": 1,
+    "helperSamples": [
+      "Watch a third party's own published status and, when it intersects something your Architec"
+    ],
+    "buttons": 4,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "brain-map",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 113,
+    "longParas": 3,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after",
+      "The centre is where you are. Each branch is something this organization has learned about.",
+      "A dotted outline marks a seedling: a thought only one incident supports so far. A heavier "
+    ],
+    "buttons": 15,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.7,
+    "pass": false,
+    "failures": [
+      "3 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "brain-list",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 31,
+    "longParas": 1,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after"
+    ],
+    "buttons": 19,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "brain-wiki",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 212,
+    "longParas": 3,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after",
+      "This vault is the Company second brain of Local Investigation Harness: what the organizati",
+      "It holds 6 lessons in force and 3 retired, 3 resources, 0 reviewed incidents and 0 improve",
+      "Everything outside notes/ is generated and is replaced the next time you download the vaul"
+    ],
+    "buttons": 18,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 3.6,
+    "pass": false,
+    "failures": [
+      "helper 212 > 120",
+      "3 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "brain-improvements",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 73,
+    "longParas": 2,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after",
+      "What the learning reviews recommend. Landfall tracks these here and never applies a change",
+      "No open improvements. One appears here when a learning review recommends it."
+    ],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "2 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "architecture",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 27,
+    "longParas": 1,
+    "helperSamples": [
+      "Every service, dependency, and data store your organization has documented. It is extracte"
+    ],
+    "buttons": 28,
+    "primaries": 9,
+    "titles": 2,
+    "screens": 2.2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 26,
+    "longParas": 1,
+    "helperSamples": [
+      "When on, people without a Landfall account can join a war room as named guests via a share"
+    ],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-members",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 0,
+    "longParas": 0,
+    "helperSamples": [],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-security",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 125,
+    "longParas": 4,
+    "helperSamples": [
+      "Customer federation (your own identity provider and verified email domains) is not enabled",
+      "SCIM user provisioning is not turned on for your organization yet. Any existing provisioni",
+      "The older Keycloak-brokered method. New setups should use Single sign-on below — this stay",
+      "Your own connected assistants and API keys live under Your settings."
+    ],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.4,
+    "pass": false,
+    "failures": [
+      "helper 125 > 120",
+      "4 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-maintenance",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 72,
+    "longParas": 1,
+    "helperSamples": [
+      "Silence automated alerts for a defined time and scope — a nightly staging deploy, a planne",
+      "At least one of the two fields above is required — a window narrows, it never silences eve",
+      "What was silenced, by which window, and when — retained like the organization’s other audi"
+    ],
+    "buttons": 12,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-governance",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 336,
+    "longParas": 7,
+    "helperSamples": [
+      "Claims — findings, hypotheses, causal claims and directives, never ordinary chat — are sta",
+      "Findings and proposals wait in the main-context widget until they earn admission.",
+      "Nothing is held; the widget shows what the gate would have held, so you can judge the fric",
+      "Every claim enters the shared context immediately, labeled \"gate off\" in its history."
+    ],
+    "buttons": 12,
+    "primaries": 1,
+    "titles": 5,
+    "screens": 2.8,
+    "pass": false,
+    "failures": [
+      "helper 336 > 120",
+      "7 paragraph(s) over 20 words",
+      "5 titles"
+    ]
+  },
+  {
+    "name": "settings-workflows",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 162,
+    "longParas": 5,
+    "helperSamples": [
+      "Configure what happens automatically at each stage of an incident's lifecycle — which conn",
+      "Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never r",
+      "Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never r",
+      "Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never r"
+    ],
+    "buttons": 16,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 2.7,
+    "pass": false,
+    "failures": [
+      "helper 162 > 120",
+      "5 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-agent",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 110,
+    "longParas": 1,
+    "helperSamples": [
+      "Beacon is Landfall's investigating agent. You can add your own investigation guidance belo",
+      "These always apply, unmodified, regardless of anything added below — they are not part of ",
+      "97/20,000 · current: v1 · per-component sections and the version history are under Setting"
+    ],
+    "buttons": 12,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 3.5,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-audit",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 13,
+    "longParas": 0,
+    "helperSamples": [
+      "Every security-relevant action in this organization, newest first. Exports are recorded he"
+    ],
+    "buttons": 14,
+    "primaries": 2,
+    "titles": 1,
+    "screens": 8.4,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "me-profile",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 12,
+    "longParas": 0,
+    "helperSamples": [
+      "This is how your name appears to everyone in the war room."
+    ],
+    "buttons": 2,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.2,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "me-contact",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 79,
+    "longParas": 2,
+    "helperSamples": [
+      "Used when you are on call, so a page reaches you the way you prefer.",
+      "Start with + and your country code. Only you and your organization's admins can see your p",
+      "Calls and texts are not sent yet. Your number is kept for when they are, and pages follow ",
+      "A second email is used like your account email. When a page goes to it, the address is rec"
+    ],
+    "buttons": 7,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.1,
+    "pass": false,
+    "failures": [
+      "2 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "me-assistants",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 24,
+    "longParas": 1,
+    "helperSamples": [
+      "Add this URL to Claude to get a read-only view of your incidents. You will be asked to sig"
+    ],
+    "buttons": 1,
+    "primaries": 0,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "me-api-keys",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 31,
+    "longParas": 1,
+    "helperSamples": [
+      "A personal, long-lived credential for scripts, CI jobs, or any headless use of the CLI — f"
+    ],
+    "buttons": 1,
+    "primaries": 0,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "room",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 61,
+    "longParas": 0,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\n✦ Built by Beacon · ask in chat to reshape it\n2 wid",
+      "✦ Built by Beacon · ask in chat to reshape it\n2 widgets",
+      "Landfall does not apply fixes. When one is applied outside Landfall, record what was done ",
+      "Blast radius: n/a — no action proposed · Undo: n/a — no action proposed"
+    ],
+    "buttons": 7,
+    "primaries": 0,
+    "titles": 0,
+    "screens": 1,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "room-context",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 0,
+    "longParas": 0,
+    "helperSamples": [],
+    "buttons": 7,
+    "primaries": 0,
+    "titles": 0,
+    "screens": 1,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "room-postmortem",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 134,
+    "longParas": 3,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\nA draft built from the timeline · edit it before yo",
+      "A draft built from the timeline · edit it before you share it\nExport to file\nSave draft",
+      "No root cause has been established yet. 0 participants contributed; 2 widgets were built.",
+      "This incident has not been resolved yet. The second brain learns from it once it is."
+    ],
+    "buttons": 7,
+    "primaries": 4,
+    "titles": 1,
+    "screens": 1,
+    "pass": false,
+    "failures": [
+      "helper 134 > 120",
+      "3 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "room-comms",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 104,
+    "longParas": 1,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\nDrafted from the room's current state · nothing is ",
+      "Drafted from the room's current state · nothing is sent until a person approves it",
+      "Drafted from the room's current state · nothing is sent until a person approves it",
+      "Built from the incident's title, severity, status and the findings the room has admitted. "
+    ],
+    "buttons": 1,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "home",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 159,
+    "longParas": 4,
+    "helperSamples": [
+      "Spin up a safe, simulated incident and walk a teammate through connecting their CLI and co",
+      "No open improvements. One appears when a learning review recommends it after an incident.",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele"
+    ],
+    "buttons": 2,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.5,
+    "pass": false,
+    "failures": [
+      "helper 159 > 120",
+      "4 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "incidents",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 0,
+    "longParas": 0,
+    "helperSamples": [],
+    "buttons": 1,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 2.3,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "oncall",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 175,
+    "longParas": 4,
+    "helperSamples": [
+      "Build schedules and escalation policies here. On-call comes from the connected on-call pro",
+      "A policy says who is paged first, how long to wait, and who is paged next. Each step can p",
+      "Rules decide which policy an alert pages. The first rule that matches wins, so order matte",
+      "Describe a sample alert to see which rule it would reach. Nothing is paged."
+    ],
+    "buttons": 11,
+    "primaries": 5,
+    "titles": 1,
+    "screens": 1.8,
+    "pass": false,
+    "failures": [
+      "helper 175 > 120",
+      "4 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "integrations",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 60,
+    "longParas": 2,
+    "helperSamples": [
+      "Connect the systems your agents investigate with. Reads go through the credential wall, La",
+      "✦ Test validates live against the provider (approve on ✓); Save persists the config (secre"
+    ],
+    "buttons": 30,
+    "primaries": 2,
+    "titles": 1,
+    "screens": 1.9,
+    "pass": false,
+    "failures": [
+      "2 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "marketplace",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 27,
+    "longParas": 1,
+    "helperSamples": [
+      "Data sources your investigators can read from. Uninstalling a source hides it from every i"
+    ],
+    "buttons": 38,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.7,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "vendor-status",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 31,
+    "longParas": 1,
+    "helperSamples": [
+      "Watch a third party's own published status and, when it intersects something your Architec"
+    ],
+    "buttons": 4,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "brain-map",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 113,
+    "longParas": 3,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after",
+      "The centre is where you are. Each branch is something this organization has learned about.",
+      "A dotted outline marks a seedling: a thought only one incident supports so far. A heavier "
+    ],
+    "buttons": 15,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "3 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "brain-list",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 31,
+    "longParas": 1,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after"
+    ],
+    "buttons": 19,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.3,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "brain-wiki",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 212,
+    "longParas": 3,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after",
+      "This vault is the Company second brain of Local Investigation Harness: what the organizati",
+      "It holds 6 lessons in force and 3 retired, 3 resources, 0 reviewed incidents and 0 improve",
+      "Everything outside notes/ is generated and is replaced the next time you download the vaul"
+    ],
+    "buttons": 18,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 2,
+    "pass": false,
+    "failures": [
+      "helper 212 > 120",
+      "3 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "brain-improvements",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 73,
+    "longParas": 2,
+    "helperSamples": [
+      "What this organization has learned across past incidents. The brain learns by itself after",
+      "What the learning reviews recommend. Landfall tracks these here and never applies a change",
+      "No open improvements. One appears here when a learning review recommends it."
+    ],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "2 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "architecture",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 27,
+    "longParas": 1,
+    "helperSamples": [
+      "Every service, dependency, and data store your organization has documented. It is extracte"
+    ],
+    "buttons": 28,
+    "primaries": 9,
+    "titles": 2,
+    "screens": 1.5,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 26,
+    "longParas": 1,
+    "helperSamples": [
+      "When on, people without a Landfall account can join a war room as named guests via a share"
+    ],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-members",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 0,
+    "longParas": 0,
+    "helperSamples": [],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-security",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 125,
+    "longParas": 4,
+    "helperSamples": [
+      "Customer federation (your own identity provider and verified email domains) is not enabled",
+      "SCIM user provisioning is not turned on for your organization yet. Any existing provisioni",
+      "The older Keycloak-brokered method. New setups should use Single sign-on below — this stay",
+      "Your own connected assistants and API keys live under Your settings."
+    ],
+    "buttons": 11,
+    "primaries": 1,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "helper 125 > 120",
+      "4 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-maintenance",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 72,
+    "longParas": 1,
+    "helperSamples": [
+      "Silence automated alerts for a defined time and scope — a nightly staging deploy, a planne",
+      "At least one of the two fields above is required — a window narrows, it never silences eve",
+      "What was silenced, by which window, and when — retained like the organization’s other audi"
+    ],
+    "buttons": 12,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 1.7,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-governance",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 336,
+    "longParas": 7,
+    "helperSamples": [
+      "Claims — findings, hypotheses, causal claims and directives, never ordinary chat — are sta",
+      "Findings and proposals wait in the main-context widget until they earn admission.",
+      "Nothing is held; the widget shows what the gate would have held, so you can judge the fric",
+      "Every claim enters the shared context immediately, labeled \"gate off\" in its history."
+    ],
+    "buttons": 12,
+    "primaries": 1,
+    "titles": 5,
+    "screens": 2.4,
+    "pass": false,
+    "failures": [
+      "helper 336 > 120",
+      "7 paragraph(s) over 20 words",
+      "5 titles"
+    ]
+  },
+  {
+    "name": "settings-workflows",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 162,
+    "longParas": 5,
+    "helperSamples": [
+      "Configure what happens automatically at each stage of an incident's lifecycle — which conn",
+      "Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never r",
+      "Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never r",
+      "Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never r"
+    ],
+    "buttons": 16,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 2.3,
+    "pass": false,
+    "failures": [
+      "helper 162 > 120",
+      "5 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-agent",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 110,
+    "longParas": 1,
+    "helperSamples": [
+      "Beacon is Landfall's investigating agent. You can add your own investigation guidance belo",
+      "These always apply, unmodified, regardless of anything added below — they are not part of ",
+      "97/20,000 · current: v1 · per-component sections and the version history are under Setting"
+    ],
+    "buttons": 12,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 3,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-audit",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 13,
+    "longParas": 0,
+    "helperSamples": [
+      "Every security-relevant action in this organization, newest first. Exports are recorded he"
+    ],
+    "buttons": 14,
+    "primaries": 2,
+    "titles": 1,
+    "screens": 5.5,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "me-profile",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 12,
+    "longParas": 0,
+    "helperSamples": [
+      "This is how your name appears to everyone in the war room."
+    ],
+    "buttons": 2,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.2,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "me-contact",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 79,
+    "longParas": 2,
+    "helperSamples": [
+      "Used when you are on call, so a page reaches you the way you prefer.",
+      "Start with + and your country code. Only you and your organization's admins can see your p",
+      "Calls and texts are not sent yet. Your number is kept for when they are, and pages follow ",
+      "A second email is used like your account email. When a page goes to it, the address is rec"
+    ],
+    "buttons": 7,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1,
+    "pass": false,
+    "failures": [
+      "2 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "me-assistants",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 24,
+    "longParas": 1,
+    "helperSamples": [
+      "Add this URL to Claude to get a read-only view of your incidents. You will be asked to sig"
+    ],
+    "buttons": 1,
+    "primaries": 0,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "me-api-keys",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 31,
+    "longParas": 1,
+    "helperSamples": [
+      "A personal, long-lived credential for scripts, CI jobs, or any headless use of the CLI — f"
+    ],
+    "buttons": 1,
+    "primaries": 0,
+    "titles": 2,
+    "screens": 1.2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "room",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 72,
+    "longParas": 0,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\n✦ Built by Beacon · ask in chat to reshape it\n2 wid",
+      "✦ Built by Beacon · ask in chat to reshape it\n2 widgets",
+      "✦ Built by Beacon · ask in chat to reshape it",
+      "Landfall does not apply fixes. When one is applied outside Landfall, record what was done "
+    ],
+    "buttons": 7,
+    "primaries": 0,
+    "titles": 0,
+    "screens": 1,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "room-context",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 0,
+    "longParas": 0,
+    "helperSamples": [],
+    "buttons": 7,
+    "primaries": 0,
+    "titles": 0,
+    "screens": 1,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "room-postmortem",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 147,
+    "longParas": 3,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\nA draft built from the timeline · edit it before yo",
+      "A draft built from the timeline · edit it before you share it\nExport to file\nSave draft",
+      "A draft built from the timeline · edit it before you share it",
+      "No root cause has been established yet. 0 participants contributed; 2 widgets were built."
+    ],
+    "buttons": 7,
+    "primaries": 4,
+    "titles": 1,
+    "screens": 1,
+    "pass": false,
+    "failures": [
+      "helper 147 > 120",
+      "3 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "room-comms",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 104,
+    "longParas": 1,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\nDrafted from the room's current state · nothing is ",
+      "Drafted from the room's current state · nothing is sent until a person approves it",
+      "Drafted from the room's current state · nothing is sent until a person approves it",
+      "Built from the incident's title, severity, status and the findings the room has admitted. "
+    ],
+    "buttons": 1,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words"
+    ]
+  }
+]

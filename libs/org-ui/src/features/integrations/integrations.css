@@ -267,10 +267,18 @@
   margin-top: 60px;
 }
 
+/* specs/20261018-ui-overhaul (R6): below 900px the detail stacks above the
+   catalog instead of squeezing it to a sliver beside a fixed-width pane (at
+   390px the catalog's intro was a 20px column). A drawer replaces this later. */
 @media (max-width: 900px) {
+  .integ-body {
+    flex-direction: column-reverse;
+  }
   .integ-detail {
-    flex-basis: 340px;
-    min-width: 300px;
+    flex: none;
+    min-width: 0;
+    border-left: 0;
+    border-bottom: 1px solid var(--hair);
   }
 }
 

@@ -1,0 +1,457 @@
+[
+  {
+    "name": "home",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 159,
+    "longParas": 4,
+    "helperSamples": [
+      "Spin up a safe, simulated incident and walk a teammate through connecting their CLI and co",
+      "No open improvements. One appears when a learning review recommends it after an incident.",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele"
+    ],
+    "buttons": 2,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 2.5,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "helper 159 > 120",
+      "4 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "integrations",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 27,
+    "longParas": 1,
+    "helperSamples": [
+      "Connect the systems your agents investigate with. Reads go through the credential wall, La"
+    ],
+    "buttons": 27,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 3.7,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "settings-maintenance",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 72,
+    "longParas": 1,
+    "helperSamples": [
+      "Silence automated alerts for a defined time and scope — a nightly staging deploy, a planne",
+      "At least one of the two fields above is required — a window narrows, it never silences eve",
+      "What was silenced, by which window, and when — retained like the organization’s other audi"
+    ],
+    "buttons": 12,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 2,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-governance",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 336,
+    "longParas": 7,
+    "helperSamples": [
+      "Claims — findings, hypotheses, causal claims and directives, never ordinary chat — are sta",
+      "Findings and proposals wait in the main-context widget until they earn admission.",
+      "Nothing is held; the widget shows what the gate would have held, so you can judge the fric",
+      "Every claim enters the shared context immediately, labeled \"gate off\" in its history."
+    ],
+    "buttons": 12,
+    "primaries": 1,
+    "titles": 5,
+    "screens": 3.2,
+    "pass": false,
+    "failures": [
+      "overflow",
+      "helper 336 > 120",
+      "7 paragraph(s) over 20 words",
+      "5 titles"
+    ]
+  },
+  {
+    "name": "settings-audit",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": true,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 13,
+    "longParas": 0,
+    "helperSamples": [
+      "Every security-relevant action in this organization, newest first. Exports are recorded he"
+    ],
+    "buttons": 14,
+    "primaries": 2,
+    "titles": 1,
+    "screens": 10.1,
+    "pass": false,
+    "failures": [
+      "overflow"
+    ]
+  },
+  {
+    "name": "room",
+    "width": 390,
+    "vw": 390,
+    "vh": 844,
+    "horizontalScroll": false,
+    "overflowing": [
+      "div.rail-nav",
+      "a.rail-link",
+      "span.rail-mark",
+      "svg.",
+      "circle."
+    ],
+    "helperWords": 61,
+    "longParas": 0,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\n✦ Built by Beacon · ask in chat to reshape it\n2 wid",
+      "✦ Built by Beacon · ask in chat to reshape it\n2 widgets",
+      "Landfall does not apply fixes. When one is applied outside Landfall, record what was done ",
+      "Blast radius: n/a — no action proposed · Undo: n/a — no action proposed"
+    ],
+    "buttons": 7,
+    "primaries": 0,
+    "titles": 0,
+    "screens": 1,
+    "pass": false,
+    "failures": [
+      "overflow"
+    ]
+  },
+  {
+    "name": "home",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 159,
+    "longParas": 4,
+    "helperSamples": [
+      "Spin up a safe, simulated incident and walk a teammate through connecting their CLI and co",
+      "No open improvements. One appears when a learning review recommends it after an incident.",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele"
+    ],
+    "buttons": 2,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 2,
+    "pass": false,
+    "failures": [
+      "helper 159 > 120",
+      "4 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "integrations",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 27,
+    "longParas": 1,
+    "helperSamples": [
+      "Connect the systems your agents investigate with. Reads go through the credential wall, La"
+    ],
+    "buttons": 27,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 2.2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "settings-maintenance",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 72,
+    "longParas": 1,
+    "helperSamples": [
+      "Silence automated alerts for a defined time and scope — a nightly staging deploy, a planne",
+      "At least one of the two fields above is required — a window narrows, it never silences eve",
+      "What was silenced, by which window, and when — retained like the organization’s other audi"
+    ],
+    "buttons": 12,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 2,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-governance",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 336,
+    "longParas": 7,
+    "helperSamples": [
+      "Claims — findings, hypotheses, causal claims and directives, never ordinary chat — are sta",
+      "Findings and proposals wait in the main-context widget until they earn admission.",
+      "Nothing is held; the widget shows what the gate would have held, so you can judge the fric",
+      "Every claim enters the shared context immediately, labeled \"gate off\" in its history."
+    ],
+    "buttons": 12,
+    "primaries": 1,
+    "titles": 5,
+    "screens": 2.6,
+    "pass": false,
+    "failures": [
+      "helper 336 > 120",
+      "7 paragraph(s) over 20 words",
+      "5 titles"
+    ]
+  },
+  {
+    "name": "settings-audit",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 13,
+    "longParas": 0,
+    "helperSamples": [
+      "Every security-relevant action in this organization, newest first. Exports are recorded he"
+    ],
+    "buttons": 14,
+    "primaries": 2,
+    "titles": 1,
+    "screens": 9.1,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "room",
+    "width": 1024,
+    "vw": 1024,
+    "vh": 768,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 72,
+    "longParas": 0,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\n✦ Built by Beacon · ask in chat to reshape it\n2 wid",
+      "✦ Built by Beacon · ask in chat to reshape it\n2 widgets",
+      "✦ Built by Beacon · ask in chat to reshape it",
+      "Landfall does not apply fixes. When one is applied outside Landfall, record what was done "
+    ],
+    "buttons": 7,
+    "primaries": 0,
+    "titles": 0,
+    "screens": 1,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "home",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 159,
+    "longParas": 4,
+    "helperSamples": [
+      "Spin up a safe, simulated incident and walk a teammate through connecting their CLI and co",
+      "No open improvements. One appears when a learning review recommends it after an incident.",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele",
+      "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without rele"
+    ],
+    "buttons": 2,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.5,
+    "pass": false,
+    "failures": [
+      "helper 159 > 120",
+      "4 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "integrations",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 27,
+    "longParas": 1,
+    "helperSamples": [
+      "Connect the systems your agents investigate with. Reads go through the credential wall, La"
+    ],
+    "buttons": 27,
+    "primaries": 1,
+    "titles": 1,
+    "screens": 1.5,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words"
+    ]
+  },
+  {
+    "name": "settings-maintenance",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 72,
+    "longParas": 1,
+    "helperSamples": [
+      "Silence automated alerts for a defined time and scope — a nightly staging deploy, a planne",
+      "At least one of the two fields above is required — a window narrows, it never silences eve",
+      "What was silenced, by which window, and when — retained like the organization’s other audi"
+    ],
+    "buttons": 12,
+    "primaries": 2,
+    "titles": 2,
+    "screens": 1.7,
+    "pass": false,
+    "failures": [
+      "1 paragraph(s) over 20 words",
+      "2 titles"
+    ]
+  },
+  {
+    "name": "settings-governance",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 336,
+    "longParas": 7,
+    "helperSamples": [
+      "Claims — findings, hypotheses, causal claims and directives, never ordinary chat — are sta",
+      "Findings and proposals wait in the main-context widget until they earn admission.",
+      "Nothing is held; the widget shows what the gate would have held, so you can judge the fric",
+      "Every claim enters the shared context immediately, labeled \"gate off\" in its history."
+    ],
+    "buttons": 12,
+    "primaries": 1,
+    "titles": 5,
+    "screens": 2.2,
+    "pass": false,
+    "failures": [
+      "helper 336 > 120",
+      "7 paragraph(s) over 20 words",
+      "5 titles"
+    ]
+  },
+  {
+    "name": "settings-audit",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 13,
+    "longParas": 0,
+    "helperSamples": [
+      "Every security-relevant action in this organization, newest first. Exports are recorded he"
+    ],
+    "buttons": 14,
+    "primaries": 2,
+    "titles": 1,
+    "screens": 3.3,
+    "pass": true,
+    "failures": []
+  },
+  {
+    "name": "room",
+    "width": 1440,
+    "vw": 1440,
+    "vh": 900,
+    "horizontalScroll": false,
+    "overflowing": [],
+    "helperWords": 72,
+    "longParas": 0,
+    "helperSamples": [
+      "Canvas\nContext\nPostmortem\nComms\nStatus\n✦ Built by Beacon · ask in chat to reshape it\n2 wid",
+      "✦ Built by Beacon · ask in chat to reshape it\n2 widgets",
+      "✦ Built by Beacon · ask in chat to reshape it",
+      "Landfall does not apply fixes. When one is applied outside Landfall, record what was done "
+    ],
+    "buttons": 7,
+    "primaries": 0,
+    "titles": 0,
+    "screens": 1,
+    "pass": true,
+    "failures": []
+  }
+]

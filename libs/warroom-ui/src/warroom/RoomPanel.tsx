@@ -48,7 +48,7 @@ import { useContextEntities } from './hooks/useContextEntities';
 import { eventsKey, useIncidentHistory } from './hooks/useIncidentEvents';
 import { roomSourcesKey } from './hooks/useRoomSources';
 import { useWarroomStore } from './state/warroomStore';
-import { clampChatWidth } from './state/chatLayout';
+import { chatWidthForRatio, ratioForChatWidth } from './state/chatLayout';
 
 export const STEER_RECORDED = 'steer.recorded';
 
@@ -253,9 +253,34 @@ export function RoomPanel({
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
-  const chatWidth = useWarroomStore((s) => s.chatWidth);
-  const setChatWidth = useWarroomStore((s) => s.setChatWidth);
+  const chatRatio = useWarroomStore((s) => s.chatRatio);
+  const legacyChatWidth = useWarroomStore((s) => s.legacyChatWidth);
+  const setChatRatio = useWarroomStore((s) => s.setChatRatio);
+  const roomWidth = useWarroomStore((s) => s.roomWidth);
+  const setRoomWidth = useWarroomStore((s) => s.setRoomWidth);
+  const sectionRef = React.useRef<HTMLElement>(null);
   const [dragging, setDragging] = React.useState(false);
+  // specs/20261018-ui-overhaul (research R3): size against the ROOM BODY, the
+  // host's `.wr-body` this panel sits in (the web's WarRoomPage and the Edge
+  // panel's IncidentPage both render it), never the window: the window
+  // includes whichever rail the host draws.
+  React.useEffect(() => {
+    const body = sectionRef.current?.parentElement;
+    if (!body || typeof ResizeObserver === 'undefined') return;
+    setRoomWidth(body.getBoundingClientRect().width);
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) setRoomWidth(entry.contentRect.width);
+    });
+    ro.observe(body);
+    return () => ro.disconnect();
+  }, [collapsed, setRoomWidth]);
+  // A px width saved before ratios existed: convert it once the room is measured.
+  React.useEffect(() => {
+    if (chatRatio == null && legacyChatWidth != null && roomWidth > 0) {
+      setChatRatio(ratioForChatWidth(legacyChatWidth, roomWidth));
+    }
+  }, [chatRatio, legacyChatWidth, roomWidth, setChatRatio]);
+  const chatWidth = chatWidthForRatio(chatRatio, roomWidth);
   const isReadOnly = readOnly ?? warRoomHost().canWrite === false;
   // FR-016: the viewer's own actorId, for the "mine" state on a pill.
   const viewer = React.useMemo(() => viewerId ?? tokenSubjectOf(warRoomHost().getAccessToken()) ?? undefined, [viewerId]);
@@ -350,8 +375,10 @@ export function RoomPanel({
   };
 
   // Drag the panel's left edge to resize its width (the panel is docked right,
-  // so width = viewport-right minus the cursor x). Clamped so it can't be lost
-  // off-screen or crowd out the canvas. Pointer capture keeps the drag smooth.
+  // so width = room-body right edge minus the cursor x). Fitted so the canvas
+  // keeps its minimum; stored as a share of the room so it re-fits on any
+  // screen. Pointer capture keeps the drag smooth. No resize listener: the
+  // ResizeObserver above re-measures the room and the width is derived.
   const onResizePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
     e.preventDefault();
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -359,20 +386,16 @@ export function RoomPanel({
   };
   const onResizePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (!dragging) return;
-    setChatWidth(clampChatWidth(window.innerWidth - e.clientX, window.innerWidth));
+    const body = sectionRef.current?.parentElement;
+    if (!body) return;
+    const rect = body.getBoundingClientRect();
+    setChatRatio(ratioForChatWidth(rect.right - e.clientX, rect.width));
   };
   const endResize = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (!dragging) return;
     (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
     setDragging(false);
   };
-  // Re-clamp on viewport resize so a previously-saved width stays fully visible.
-  React.useEffect(() => {
-    if (chatWidth == null) return;
-    const onResize = (): void => setChatWidth(clampChatWidth(chatWidth, window.innerWidth));
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [chatWidth, setChatWidth]);
 
   if (collapsed) {
     return (
@@ -393,6 +416,7 @@ export function RoomPanel({
 
   return (
     <section
+      ref={sectionRef}
       className="wr-room"
       style={chatWidth != null ? { flex: `0 0 ${chatWidth}px`, maxWidth: 'none' } : undefined}
     >

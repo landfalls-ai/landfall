@@ -40,7 +40,7 @@
   /* Text */
   --t1: #141414; /* primary */
   --t2: #5a5a5a; /* secondary */
-  --t3: #9a9a9a; /* tertiary / muted */
+  --t3: #737373; /* tertiary / muted: 4.7:1 on white (was #9a9a9a, 2.8:1; specs/20261018-ui-overhaul) */
 
   /* Accent (brand) — monochrome near-black */
   --ac: #141414; /* accent foreground */
@@ -132,7 +132,7 @@
     --bd: rgba(255, 255, 255, 0.16);
     --t1: #f2f2f2;
     --t2: #a8a8a8;
-    --t3: #6e6e6e;
+    --t3: #858585; /* 4.9:1 on --sf (was #6e6e6e, 3.6:1) */
     --ac: #fafafa;
     --ac2: #fafafa;
     --ac2-hover: #e0e0e0;
@@ -194,7 +194,7 @@
   --bd: rgba(255, 255, 255, 0.16);
   --t1: #f2f2f2;
   --t2: #a8a8a8;
-  --t3: #6e6e6e;
+  --t3: #858585; /* 4.9:1 on --sf (was #6e6e6e, 3.6:1) */
   --ac: #fafafa;
   --ac2: #fafafa;
   --ac2-hover: #e0e0e0;

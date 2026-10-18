@@ -27,6 +27,10 @@ const STAGE_LABEL: Record<LifecycleStage, string> = {
 export interface StageControlProps {
   stage: LifecycleStage | null | undefined;
   archived?: boolean;
+  /** specs/20261018-ui-overhaul (R4): the incident has ended (resolved, closed,
+   * mitigated, recovered, done; `lib/incidentEnd.ts`). Like an archived room it
+   * offers no stage advance: a resolved room showing "→ Converging" was wrong. */
+  ended?: boolean;
   pending?: boolean;
   error?: string | null;
   onAdvance: (stage: LifecycleStage) => void;
@@ -36,12 +40,13 @@ export interface StageControlProps {
 export function StageControl({
   stage,
   archived = false,
+  ended = false,
   pending = false,
   error,
   onAdvance,
   compact = false,
 }: StageControlProps): React.ReactElement | null {
-  if (archived) return null;
+  if (archived || ended) return null;
   const current: LifecycleStage = stage ?? 'triggered';
   const next = NEXT_STAGE[current];
   return (

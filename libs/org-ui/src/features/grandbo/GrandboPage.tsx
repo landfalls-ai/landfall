@@ -159,7 +159,9 @@ function MapGuide({ entries, retired }: { entries: GrandboEntry[]; retired: numb
 
 export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
   const { entries, canAdminister, isLoading, error, correct, remove, retire, create, saving } = useGrandbo(slug);
-  const [query, setQuery] = useState('');
+  // specs/20261018-ui-overhaul: the Resources page links here with `&q=<entity id>`;
+  // start the search from it so that link lands on the matching thoughts.
+  const [query, setQuery] = useState(() => orgHost().readQuery('q') ?? '');
   const [maturityFilter, setMaturityFilter] = useState<Set<Maturity>>(new Set());
   const [showRetired, setShowRetired] = useState(false);
   const [addingEntry, setAddingEntry] = useState(false);

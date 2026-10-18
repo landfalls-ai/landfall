@@ -268,8 +268,10 @@ Each phase that touches shared UI runs `pnpm nx run edge:test` and `pnpm nx run 
 
 ## R16. Contrast
 
-`--t3` light is `#6e6e6e` (`tokens.css:135, 197`), about 5.0:1 on white already (SR-19). The dark value
-`#9a9a9a` (`tokens.css:43`) is measured against the dark `--bg` and raised only if under 4.5:1.
+Measured during Phase 0 (SR-19 had the two values swapped): light `--t3` is `#9a9a9a`
+(`tokens.css:43`), 2.81:1 on white; dark `--t3` is `#6e6e6e` (`tokens.css:135, 197`), 3.55:1 on the
+dark surface `#161616`. Both fail WCAG AA for the helper text they style. Raised to `#737373` (4.74:1)
+and `#858585` (4.9:1 on `#161616`), still distinct from `--t2`.
 
 ## Senior design review
 

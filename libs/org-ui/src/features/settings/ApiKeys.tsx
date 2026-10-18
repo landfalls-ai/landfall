@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createApiKey, listApiKeys, revokeApiKey, type ApiKeySummary } from '../../api/apiKeys';
 import { humanizeApiError } from '../org/apiErrors';
 import { Button, Modal } from '@landfall/warroom-ui';
+import { ConfirmAction } from '../shared/ConfirmAction';
 
 interface Props {
   slug: string;
@@ -110,9 +111,12 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
                 </div>
               </div>
               {!k.revokedAt && (
-                <button type="button" className="link danger" onClick={() => void revoke(k.id)}>
-                  Revoke
-                </button>
+                <ConfirmAction
+                  label="Revoke"
+                  confirmLabel="Revoke key"
+                  consequence="Scripts using it stop working immediately."
+                  onConfirm={() => revoke(k.id)}
+                />
               )}
             </li>
           ))}

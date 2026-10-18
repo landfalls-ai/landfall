@@ -23,6 +23,7 @@ import {
 } from '@landfall/warroom-ui/src/api/assistants';
 // Feature 048 (task 8): no raw API error code ever reaches this screen.
 import { humanizeApiError } from '../org/apiErrors';
+import { ConfirmAction } from '../shared/ConfirmAction';
 
 interface Props {
   slug: string;
@@ -108,9 +109,12 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
                   {a.lastUsedAt ? `last used ${new Date(a.lastUsedAt).toLocaleString()}` : 'never used'}
                 </div>
               </div>
-              <button type="button" className="link danger" onClick={() => void revoke(a.id)}>
-                Revoke
-              </button>
+              <ConfirmAction
+                label="Revoke"
+                confirmLabel="Revoke access"
+                consequence="It stops working immediately."
+                onConfirm={() => revoke(a.id)}
+              />
             </li>
           ))}
         </ul>

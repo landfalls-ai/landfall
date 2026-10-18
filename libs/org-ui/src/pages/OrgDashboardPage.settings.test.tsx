@@ -31,7 +31,7 @@ function renderSettings(role = 'owner'): string {
 
 /** The labels of the settings rail's buttons, in order. */
 function railLabels(html: string): string[] {
-  const nav = /<nav class="od-tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
+  const nav = /<nav class="od-tabs[^"]*"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
   return [...nav.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1].replace(/&amp;/g, '&'));
 }
 
