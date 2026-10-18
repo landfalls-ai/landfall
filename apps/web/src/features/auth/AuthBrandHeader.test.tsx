@@ -1,13 +1,11 @@
-// AuthBrandHeader.test.tsx — feature 103, T038.
+// AuthBrandHeader.test.tsx
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AuthBrandHeader } from './AuthBrandHeader';
 
 describe('AuthBrandHeader', () => {
-  it('renders Beacon, the animation, and the punchline', () => {
+  it('renders only the wordmark: no mascot, no animation', () => {
     const html = renderToStaticMarkup(<AuthBrandHeader />);
-    expect(html).toContain('auth-brand-beacon');
-    expect(html).toContain('pixel lighthouse mascot');
-    expect(html).toContain('auth-brand-animation');
-    expect(html).toContain('Every incident is a voyage.');
+    expect(html).toContain('Landfall');
+    expect(html).not.toContain('<img');
   });
 });

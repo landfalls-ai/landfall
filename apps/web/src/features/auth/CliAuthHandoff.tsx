@@ -220,8 +220,7 @@ export function CliAuthHandoff(): React.ReactElement {
 
   return (
     <main className="app">
-      {/* Feature 103, User Story 5 (FR-017): the CLI browser-handoff variant
-          of the sign-in page gets the same Beacon + storm-to-shore header. */}
+      {/* The CLI browser-handoff variant of the sign-in page shares the header. */}
       <AuthBrandHeader />
       <div className="card">
         {phase === 'confirm' ? (
@@ -243,20 +242,27 @@ export function CliAuthHandoff(): React.ReactElement {
                 or switch account.
               </p>
             ) : null}
-            <button type="button" data-testid="cli-auth-connect" onClick={() => void connect()}>
-              Connect as {email}
-            </button>
             <button
               type="button"
-              className="link"
-              data-testid="cli-auth-switch"
-              onClick={() => void switchAccount()}
+              className="button"
+              data-testid="cli-auth-connect"
+              onClick={() => void connect()}
             >
-              Not you? Switch account
-            </button>{' '}
-            <button type="button" className="link" data-testid="cli-auth-cancel" onClick={cancel}>
-              Cancel
+              Connect as {email}
             </button>
+            <div className="auth-actions">
+              <button
+                type="button"
+                className="link"
+                data-testid="cli-auth-switch"
+                onClick={() => void switchAccount()}
+              >
+                Not you? Switch account
+              </button>
+              <button type="button" className="link" data-testid="cli-auth-cancel" onClick={cancel}>
+                Cancel
+              </button>
+            </div>
           </>
         ) : (
           <>
