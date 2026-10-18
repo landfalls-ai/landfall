@@ -28,6 +28,9 @@ import {
   PRODUCT_SHOT_CAPTION,
 } from './product-shot';
 import beaconMascot from './assets/sprites/beacon-mascot.svg';
+import canvasShot from './assets/product/dashboard-canvas.png';
+import claudeCodeShot from './assets/product/claude-code-mod.png';
+import claudeDesktopShot from './assets/product/claude-desktop-mod.webp';
 import grandbo from './assets/figures-catalogue/grandbo.svg';
 
 /** The sections the `landing.section_viewed` funnel step tracks
@@ -44,6 +47,7 @@ export const SECTION_IDS: LandingSection[] = [
   'problem',
   'byoa',
   'vetting',
+  'surfaces',
   'voyage',
   'memory',
   'status',
@@ -595,6 +599,69 @@ export function App(): React.ReactElement {
               >
                 Create your organization
               </LinkButton>
+            </div>
+          </div>
+        </section>
+
+        {/* ---- Where it shows up: the canvas, the Claude Code mod, the Claude desktop app ----
+            Real captures from the docs site (privacy-cleaned there). */}
+        <section className="lf-section lf-section--sky" id="surfaces">
+          <div className="lf-container">
+            <div className="lf-eyebrow">Where you work</div>
+            <h2 className="lf-h2 lf-h2--wide">
+              The same room on the canvas, in your terminal and in Claude.
+            </h2>
+            <p className="lf-intro">
+              The canvas builds itself from what the room finds. The Landfall mod puts the same room
+              next to your prompt in Claude Code and in the Claude desktop app, so you do not leave
+              your harness to follow it.
+            </p>
+            <figure className="lf-figure lf-figure--shot lf-figure--wide">
+              <img
+                src={canvasShot}
+                alt="A Landfall war room on its Canvas tab: a 5xx rate chart with a deploy marker, a table of the worst edges by 5xx and an investigation status card, with the info panel for the chart open on the right."
+                width={1440}
+                height={900}
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>
+                <span className="lf-fig-label">The dynamic canvas</span>
+                A dashboard the room builds from findings as they land. Each card says what it shows
+                and where its data came from, and anyone can reshape it by asking in the chat.
+              </figcaption>
+            </figure>
+            <div className="lf-figure-pair lf-figure-pair--shots">
+              <figure className="lf-figure">
+                <img
+                  src={claudeCodeShot}
+                  alt="Claude Code in a terminal with the Landfall mod: a catch-up answer about what changed in the room, a band offering catch up, show the room or later, and a status line under the prompt showing the room is resolved and who is here."
+                  width={1010}
+                  height={764}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <figcaption>
+                  <span className="lf-fig-label">Claude Code mod</span>
+                  The room&apos;s status and who is here sit under the prompt. A band above it
+                  offers catch up, show the room or later.
+                </figcaption>
+              </figure>
+              <figure className="lf-figure">
+                <img
+                  src={claudeDesktopShot}
+                  alt="The Claude desktop app on its Code tab with the Landfall mod: the room band above the prompt, and the room's shared wall beside the conversation with a 5xx chart, healthy origins, logs and a topology of the services."
+                  width={1600}
+                  height={1202}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <figcaption>
+                  <span className="lf-fig-label">Claude desktop mod</span>
+                  The room band above the prompt, and the room&apos;s wall of widgets beside the
+                  conversation.
+                </figcaption>
+              </figure>
             </div>
           </div>
         </section>

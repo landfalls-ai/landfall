@@ -393,6 +393,17 @@
 .lf-figure--shot img {
   image-rendering: auto;
 }
+.lf-figure--wide {
+  max-width: none;
+  margin: 0 0 20px;
+}
+.lf-figure-pair--shots {
+  margin: 0;
+  align-items: start;
+}
+.lf-figure-pair--shots img {
+  image-rendering: auto;
+}
 .lf-figure--placeholder {
   max-width: 520px;
 }
@@ -801,5 +812,12 @@
   }
   .lf-nav-links {
     gap: 12px;
+  }
+}
+
+@media (max-width: 720px) {
+  .lf-figure-pair--shots {
+    grid-template-columns: 1fr;
+    gap: 16px;
   }
 }
