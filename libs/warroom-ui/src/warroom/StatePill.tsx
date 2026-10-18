@@ -17,7 +17,9 @@
 //   a recovered-alert line when the provider reports the alert recovered
 //
 // The popover renders in place (ds/Popover), so the controls inside it are part of its
-// dismiss layer and a string render shows its content.
+// dismiss layer and a string render shows its content. When it would have nothing to say (an
+// archived room at a width that keeps the timer in the row) the pill is a plain label, with no
+// caret and no `aria-haspopup`, rather than a button that opens an empty panel.
 import React from 'react';
 import { Popover, StatusDot, severityTone } from '../ds';
 import { isEndedStatus } from '../lib/incidentEnd';
@@ -91,6 +93,31 @@ export interface StatePillProps extends StatePillTextInput {
   defaultOpen?: boolean;
 }
 
+/**
+ * Whether the popover has anything to show: the header's own lines, a control that applies to this
+ * room (severity and classification are closed on an archived one, the stage on any ended one) or
+ * the recovered-alert line. Pure, so the header and its tests share one answer.
+ */
+export function statePillHasBody({
+  ended,
+  archived,
+  hasBefore,
+  hasSeverity,
+  hasStage,
+  hasCategory,
+  showRecovered,
+}: {
+  ended: boolean;
+  archived: boolean;
+  hasBefore: boolean;
+  hasSeverity: boolean;
+  hasStage: boolean;
+  hasCategory: boolean;
+  showRecovered: boolean;
+}): boolean {
+  return hasBefore || (!archived && hasSeverity) || (!ended && hasStage) || (!archived && hasCategory) || showRecovered;
+}
+
 export function StatePill({
   severity,
   proposedSeverity,
@@ -111,6 +138,46 @@ export function StatePill({
   const chip = severityChip(severity, proposedSeverity);
   const hover = chip ? severityChipTitle(chip, proposedSeverityBasis, proposedSeveritySource) : 'No severity yet';
   const showRecovered = recovered && !text.ended;
+  const hasBody = statePillHasBody({
+    ended: text.ended,
+    archived,
+    hasBefore: Boolean(before),
+    hasSeverity: Boolean(severitySlot),
+    hasStage: Boolean(stageSlot),
+    hasCategory: Boolean(categorySlot),
+    showRecovered: Boolean(showRecovered),
+  });
+
+  const face = (
+    <>
+      {live && !text.ended && (
+        <>
+          <span className="wr-state-dot" aria-hidden="true" />
+          <span className="wr-state-sr">Live, </span>
+        </>
+      )}
+      {text.severity ? (
+        <span
+          className={`wr-state-sev${text.severity.proposed ? ' wr-state-sev--proposed' : ` wr-state-sev--${text.severity.tone}`}`}
+          data-testid="severity-chip"
+        >
+          {text.severity.text}
+        </span>
+      ) : (
+        <span className="wr-state-sev wr-state-sev--unset">No severity</span>
+      )}
+      <span className="wr-state-sep"> · </span>
+      <span className="wr-state-word">{text.state}</span>
+    </>
+  );
+
+  if (!hasBody) {
+    return (
+      <span className="wr-state-pill wr-state-pill--static" data-testid="state-pill" data-ended={text.ended ? 'true' : undefined} title={hover}>
+        {face}
+      </span>
+    );
+  }
 
   return (
     <Popover
@@ -120,24 +187,7 @@ export function StatePill({
       className="wr-state-pop"
       trigger={
         <button type="button" className="wr-state-pill" data-testid="state-pill" data-ended={text.ended ? 'true' : undefined} title={hover}>
-          {live && !text.ended && (
-            <>
-              <span className="wr-state-dot" aria-hidden="true" />
-              <span className="wr-state-sr">Live, </span>
-            </>
-          )}
-          {text.severity ? (
-            <span
-              className={`wr-state-sev${text.severity.proposed ? ' wr-state-sev--proposed' : ` wr-state-sev--${text.severity.tone}`}`}
-              data-testid="severity-chip"
-            >
-              {text.severity.text}
-            </span>
-          ) : (
-            <span className="wr-state-sev wr-state-sev--unset">No severity</span>
-          )}
-          <span className="wr-state-sep"> · </span>
-          <span className="wr-state-word">{text.state}</span>
+          {face}
           <span className="wr-state-caret" aria-hidden="true" />
         </button>
       }

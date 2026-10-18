@@ -89,4 +89,3 @@ test.describe('Alert dedup and recovery — repeats and a recovery on one room',
     await expect(page.getByTestId('comms-view-sent')).toBeVisible();
   });
 });
-});

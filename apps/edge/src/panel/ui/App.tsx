@@ -536,7 +536,13 @@ function PanelApp({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
                 <CommsPage
                   slug={destination.slug}
                   incident={destination.incidentId}
-                  initialView={destination.tab === 'status' || destination.query?.view === 'sent' ? 'sent' : undefined}
+                  initialView={
+                    destination.query?.view === 'draft' || destination.query?.view === 'sent'
+                      ? destination.query.view
+                      : destination.tab === 'status'
+                        ? 'sent'
+                        : undefined
+                  }
                 />
               ) : (
                 <IncidentPage

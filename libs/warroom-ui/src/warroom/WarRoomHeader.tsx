@@ -25,7 +25,10 @@
 // measured against is the room's (`roomWidth` in the warroom store), so the same header
 // fits the web app and the Edge panel beside either rail. Narrower rows give up, in
 // order: the back link's word and the category chip, the votes chip's words, the timer
-// (into the pill's popover), and under 720 px everything but back, title, pill and ⋯.
+// (into the pill's popover), and under 720 px everything but back, title, pill, one action and ⋯.
+// The one action on a phone is Start (an idle room) or Resolve (an open one), so each is a
+// visible control there (FR-015); with Start in the row, Resolve is the first line of the pill's
+// popover instead, never both. The title is what gives way.
 import React from 'react';
 import {
   AgentMark,
@@ -144,6 +147,7 @@ export function StartInvestigationButton({
   defaultOpen,
 }: {
   onStart(input?: StartInput): void;
+  /** The visible word. A short one ("Start") keeps `Start investigation` as its accessible name. */
   label: string;
   /** Open on first render. For tests and screenshots. */
   defaultOpen?: boolean;
@@ -163,7 +167,7 @@ export function StartInvestigationButton({
       onOpenChange={setOpen}
       className="wr-start-pop"
       trigger={
-        <Button variant="primary" small>
+        <Button variant="primary" small aria-label={label === 'Start investigation' ? undefined : 'Start investigation'}>
           {label}
         </Button>
       }
@@ -375,21 +379,17 @@ function VotesNeededBadge({
 
 /**
  * Everything the row has no button for: Investigate again once a run has ended, then the three
- * ways to bring someone in (what the old `Share ▾` held). A phone's row also has no room for
- * Start investigation, so it is the first item there. Pure, so a test can read the menu without
- * opening it.
+ * ways to bring someone in (what the old `Share ▾` held). Start investigation is never here: it
+ * is the row's own button on every width, so it appears once. Pure, so a test can read the menu
+ * without opening it.
  */
 export function headerMenuItems({
-  phone,
-  canStart,
   canRetry,
   onStart,
   onShareIncident,
   onShareAgent,
   onConnectAssistant,
 }: {
-  phone: boolean;
-  canStart: boolean;
   canRetry: boolean;
   onStart(input?: StartInput): void;
   onShareIncident: () => void;
@@ -397,7 +397,6 @@ export function headerMenuItems({
   onConnectAssistant: () => void;
 }): MenuItemSpec[] {
   const items: MenuItemSpec[] = [];
-  if (phone && canStart) items.push({ id: 'start', label: 'Start investigation', onSelect: () => onStart() });
   if (canRetry) items.push({ id: 'investigate-again', label: 'Investigate again', onSelect: () => onStart() });
   items.push(
     { id: 'share', label: 'Share', onSelect: onShareIncident, separatorBefore: items.length > 0 },
@@ -487,10 +486,12 @@ export function WarRoomHeader({
   // The timer is in the row from `full`; narrower, it is the first line of the pill's popover.
   const timer = elapsed !== null ? <Timer elapsed={elapsed} ended={Boolean(endedAt)} openedAt={openedAt} /> : null;
   const timerInPopover = (density === 'compact' || phone) && timer;
-  // On a phone the popover also holds Resolve (the row has no room for it), first, where it
-  // needs no scrolling; its confirmation opens in flow inside the popover.
+  // On a phone the row carries one action: Start while the room is idle, else Resolve. With Start
+  // in the row, Resolve moves to the top of the popover (first, where it needs no scrolling; its
+  // confirmation opens in flow there), so each appears once.
+  const resolveInPopover = phone && canStart && Boolean(resolveSlot);
   const popoverBefore =
-    timerInPopover || (phone && (selfMonitoring || resolveSlot)) ? (
+    timerInPopover || (phone && selfMonitoring) || resolveInPopover ? (
       <>
         {timerInPopover && (
           <p className="wr-state-note">
@@ -500,19 +501,20 @@ export function WarRoomHeader({
         {phone && selfMonitoring && (
           <p className="wr-state-note">Self-monitoring: this incident is about Landfall&apos;s own infrastructure.</p>
         )}
-        {phone && resolveSlot}
+        {resolveInPopover && resolveSlot}
       </>
     ) : undefined;
 
-  const menuItems = headerMenuItems({ phone, canStart, canRetry, onStart, onShareIncident, onShareAgent, onConnectAssistant });
+  const menuItems = headerMenuItems({ canRetry, onStart, onShareIncident, onShareAgent, onConnectAssistant });
 
   // Design revision 2026-09-03: the investigation is a BUTTON only when there is
   // something to press. Idle offers the start; a run in progress and a concluded run
   // are one muted status each; a run that gave up says so and its retry is in the
-  // menu. An archived room with nothing to show offers nothing here (#1132).
-  const investigationNode = phone ? null : canStart ? (
-    <StartInvestigationButton onStart={onStart} label="Start investigation" />
-  ) : investigation === 'running' ? (
+  // menu. An archived room with nothing to show offers nothing here (#1132). A phone keeps only
+  // the button, short, and none of the status words (the chat's run row says it).
+  const investigationNode = canStart ? (
+    <StartInvestigationButton onStart={onStart} label={phone ? 'Start' : 'Start investigation'} />
+  ) : phone ? null : investigation === 'running' ? (
     <span className="wr-investigation" data-state="running" role="status">
       <AgentMark /> Agent investigating…
     </span>
@@ -575,7 +577,7 @@ export function WarRoomHeader({
       {density === 'wide' && category !== null && <CategoryBadge category={category} confirmed={categoryConfirmed} small />}
       <div className="wr-header-right">
         {!phone && <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} items={attentionItems} short={density !== 'wide'} />}
-        {!phone && resolveSlot}
+        {!resolveInPopover && resolveSlot}
         {investigationNode}
         <Menu label="More actions" items={menuItems} triggerClassName="ds-iconbtn wr-header-more" />
       </div>

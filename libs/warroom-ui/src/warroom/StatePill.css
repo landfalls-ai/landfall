@@ -30,6 +30,12 @@
 .wr-state-pill[data-ended='true'] {
   color: var(--t2);
 }
+/* A pill with no popover behind it (an archived room): a label, not a control. */
+.wr-state-pill--static,
+.wr-state-pill--static:hover {
+  border-color: var(--hair);
+  cursor: default;
+}
 
 /* The live dot: the old LIVE marker, inside the pill. */
 .wr-state-dot {

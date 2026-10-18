@@ -4,23 +4,21 @@
 // marked. Rows are memoised so a room with fifty items stays quick.
 import React from 'react';
 
-import { Tooltip } from '../ds';
 import { Actor } from './ActorMark';
 import { hhmm, type ItemView } from './itemView';
 import { ledgerKey } from './keyboard';
 import type { LedgerLine } from './ledger';
 import { StateShape, VoteTrail } from './marks';
 
-/** What the time column's tooltip says (T045): the header line "times in UTC" became this. */
-export const UTC_TIP = 'Times are in UTC';
+/**
+ * The time column's header (T045, review of phase 2): the zone is words on the page, not a tooltip a
+ * keyboard or a phone cannot reach. It replaced the counts line's "times in UTC".
+ */
+export const TIME_COLUMN_HEADER = 'Time (UTC)';
 
-/** One time in the ledger's time column, naming its zone on hover (the row's own accessible name already says UTC). */
+/** One time in the ledger's time column (the row's own accessible name also says UTC). */
 function Time({ at }: { at: string }): React.ReactElement {
-  return (
-    <Tooltip content={UTC_TIP} side="top">
-      <span className="gov-time gov-time-tip">{hhmm(at)}</span>
-    </Tooltip>
-  );
+  return <span className="gov-time">{hhmm(at)}</span>;
 }
 
 interface RowProps {
@@ -112,72 +110,77 @@ export function Ledger({ lines, views, open, selectedKey, onToggle, onToggleAll,
   }
 
   return (
-    <ol className="gov-ledger" data-testid="context-timeline" ref={ref} onKeyDown={onKeyDown} aria-label="Shared context, oldest first">
-      {lines.map((l) => {
-        switch (l.kind) {
-          case 'item': {
-            const view = views.get(l.key)!;
-            const isOpen = open.has(l.key);
-            return (
-              <LedgerRow
-                key={l.key}
-                itemKey={l.key}
-                at={l.at}
-                statement={l.item.statement}
-                isProposal={l.item.kind === 'proposal'}
-                view={view}
-                open={isOpen}
-                selected={selectedKey === l.key}
-                onToggle={onToggle}
-                panel={isOpen ? renderPanel(l.key) : null}
-              />
-            );
+    <>
+      <div className="gov-ledger-head" data-testid="context-timeline-head">
+        {TIME_COLUMN_HEADER}
+      </div>
+      <ol className="gov-ledger" data-testid="context-timeline" ref={ref} onKeyDown={onKeyDown} aria-label="Shared context, oldest first">
+        {lines.map((l) => {
+          switch (l.kind) {
+            case 'item': {
+              const view = views.get(l.key)!;
+              const isOpen = open.has(l.key);
+              return (
+                <LedgerRow
+                  key={l.key}
+                  itemKey={l.key}
+                  at={l.at}
+                  statement={l.item.statement}
+                  isProposal={l.item.kind === 'proposal'}
+                  view={view}
+                  open={isOpen}
+                  selected={selectedKey === l.key}
+                  onToggle={onToggle}
+                  panel={isOpen ? renderPanel(l.key) : null}
+                />
+              );
+            }
+            case 'divider':
+              return (
+                <li key={l.key} className="gov-line gov-line--divider" data-line="divider">
+                  <div className="gov-divider">
+                    <span>{l.label}</span>
+                    <Time at={l.at} />
+                  </div>
+                </li>
+              );
+            case 'pin':
+              return (
+                <li key={l.key} className="gov-line gov-line--thin" data-line="pin">
+                  <div className="gov-thin">
+                    <Time at={l.at} />
+                    <span className="gov-mark gov-mark--pin" aria-hidden="true" />
+                    <span className="gov-thin-text">{l.label}</span>
+                  </div>
+                </li>
+              );
+            case 'withdrawn':
+              return (
+                <li key={l.key} className="gov-line gov-line--thin" data-line="withdrawn">
+                  <div className="gov-thin">
+                    <Time at={l.at} />
+                    <span className="gov-mark gov-mark--small" aria-hidden="true" />
+                    <span className="gov-thin-text">
+                      <Actor actor={l.by} small /> withdrew a finding. Its text is not kept.
+                    </span>
+                  </div>
+                </li>
+              );
+            case 'quiet':
+              return (
+                <li key={l.key} className="gov-line gov-line--quiet" data-line="quiet" aria-hidden="true">
+                  <div className="gov-quiet">
+                    <span />
+                    <span className="gov-quiet-rail" />
+                    <span>{l.minutes} min quiet</span>
+                  </div>
+                </li>
+              );
+            default:
+              return null;
           }
-          case 'divider':
-            return (
-              <li key={l.key} className="gov-line gov-line--divider" data-line="divider">
-                <div className="gov-divider">
-                  <span>{l.label}</span>
-                  <Time at={l.at} />
-                </div>
-              </li>
-            );
-          case 'pin':
-            return (
-              <li key={l.key} className="gov-line gov-line--thin" data-line="pin">
-                <div className="gov-thin">
-                  <Time at={l.at} />
-                  <span className="gov-mark gov-mark--pin" aria-hidden="true" />
-                  <span className="gov-thin-text">{l.label}</span>
-                </div>
-              </li>
-            );
-          case 'withdrawn':
-            return (
-              <li key={l.key} className="gov-line gov-line--thin" data-line="withdrawn">
-                <div className="gov-thin">
-                  <Time at={l.at} />
-                  <span className="gov-mark gov-mark--small" aria-hidden="true" />
-                  <span className="gov-thin-text">
-                    <Actor actor={l.by} small /> withdrew a finding. Its text is not kept.
-                  </span>
-                </div>
-              </li>
-            );
-          case 'quiet':
-            return (
-              <li key={l.key} className="gov-line gov-line--quiet" data-line="quiet" aria-hidden="true">
-                <div className="gov-quiet">
-                  <span />
-                  <span className="gov-quiet-rail" />
-                  <span>{l.minutes} min quiet</span>
-                </div>
-              </li>
-            );
-          default:
-            return null;
-        }
-      })}
-    </ol>
+        })}
+      </ol>
+    </>
   );
 }

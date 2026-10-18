@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CategoryOverrideControl } from './CategoryOverrideControl';
 import { SeverityControl } from './SeverityControl';
 import { StageControl } from './StageControl';
-import { StatePill, statePillText } from './StatePill';
+import { StatePill, statePillHasBody, statePillText } from './StatePill';
 
 const noop = (): void => undefined;
 
@@ -38,7 +38,9 @@ describe('statePillText', () => {
 
 describe('<StatePill>', () => {
   it('is a button that opens a popover, named by what it says', () => {
-    const html = renderToStaticMarkup(<StatePill severity={null} proposedSeverity="sev3" status="open" stage="triggered" live />);
+    const html = renderToStaticMarkup(
+      <StatePill severity={null} proposedSeverity="sev3" status="open" stage="triggered" live severitySlot={<SeverityControl layout="list" severity={null} onSetSeverity={noop} />} />,
+    );
     expect(html).toContain('<button');
     expect(html).toContain('aria-haspopup="dialog"');
     expect(html).toContain('aria-expanded="false"');
@@ -122,6 +124,48 @@ describe('<StatePill>', () => {
     expect(open).toContain('The room is still open.');
     const ended = renderToStaticMarkup(<StatePill status="resolved" recovered={recovered} defaultOpen />);
     expect(ended).not.toContain('state-recovered-line');
+  });
+
+  it('is a plain label, not a popover trigger, when nothing would be inside (an archived room)', () => {
+    const html = renderToStaticMarkup(
+      <StatePill
+        status="archived"
+        archived
+        stage="triggered"
+        severitySlot={<SeverityControl layout="list" severity="sev2" onSetSeverity={noop} />}
+        stageSlot={<StageControl layout="list" stage="triggered" onAdvance={noop} />}
+        categorySlot={<CategoryOverrideControl layout="list" category="app" onSetCategory={noop} />}
+      />,
+    );
+    expect(html).toContain('data-testid="state-pill"');
+    expect(html).toContain('Archived');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('aria-haspopup');
+    expect(html).not.toContain('wr-state-caret');
+    expect(html).toContain('wr-state-pill--static');
+    // Open by default changes nothing: there is no panel to open.
+    expect(renderToStaticMarkup(<StatePill status="archived" archived defaultOpen />)).not.toContain('role="dialog"');
+  });
+
+  it('stays a popover trigger whenever something applies: a resolved room, a timer line, a recovery', () => {
+    const resolved = renderToStaticMarkup(
+      <StatePill status="resolved" categorySlot={<CategoryOverrideControl layout="list" category="app" onSetCategory={noop} />} />,
+    );
+    expect(resolved).toContain('aria-haspopup="dialog"');
+    expect(resolved).toContain('wr-state-caret');
+    expect(renderToStaticMarkup(<StatePill status="archived" archived before={<i>TIMER</i>} />)).toContain('aria-haspopup="dialog"');
+    expect(renderToStaticMarkup(<StatePill status="open" recovered={{ at: '2026-10-18T10:01:00Z', by: 'Datadog' }} />)).toContain('aria-haspopup="dialog"');
+  });
+
+  it('statePillHasBody follows the same rules as the sections', () => {
+    const none = { ended: false, archived: false, hasBefore: false, hasSeverity: false, hasStage: false, hasCategory: false, showRecovered: false };
+    expect(statePillHasBody(none)).toBe(false);
+    expect(statePillHasBody({ ...none, hasStage: true })).toBe(true);
+    // Ended: the stage is gone, severity and classification stay; archived: they are gone as well.
+    expect(statePillHasBody({ ...none, ended: true, hasStage: true })).toBe(false);
+    expect(statePillHasBody({ ...none, ended: true, hasSeverity: true })).toBe(true);
+    expect(statePillHasBody({ ...none, ended: true, archived: true, hasSeverity: true, hasCategory: true, hasStage: true })).toBe(false);
+    expect(statePillHasBody({ ...none, ended: true, archived: true, hasBefore: true })).toBe(true);
   });
 
   it('renders what the header puts before the sections', () => {

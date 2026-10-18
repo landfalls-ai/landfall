@@ -411,6 +411,9 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
               slug={slug}
               incident={incident}
               active={tab}
+              // The same count the canvas view puts on its own tab, so the badge does not vanish
+              // on the other three views.
+              canvasCount={widgets.length + pinnedWidgets.length}
               trailing={
                 doc && (doc.note || doc.actions) ? (
                   <>

@@ -26,6 +26,7 @@ import {
   foldAgents,
   foldPeople,
   inviteItems,
+  joinStatesPolling,
   roomBarMenuItems,
   scopeChipText,
   scopeSources,
@@ -371,6 +372,21 @@ describe('roomBarMenuItems (T042)', () => {
   it('drops what does not apply: nobody to filter to, no voice', () => {
     expect(roomBarMenuItems({ ...base, canFilter: false, canVoice: false })).toEqual([]);
     expect(roomBarMenuItems({ ...base, canVoice: false }).map((i) => i.id)).toEqual(['filter']);
+  });
+});
+
+describe('joinStatesPolling (on-call join states are read only while the People popover is open)', () => {
+  it('asks for nothing while the popover is closed, so a room nobody inspects makes no requests', () => {
+    expect(joinStatesPolling(false, false)).toEqual({ enabled: false, refetchInterval: false });
+  });
+
+  it('fetches and polls every five seconds while it is open', () => {
+    expect(joinStatesPolling(true, false)).toEqual({ enabled: true, refetchInterval: 5000 });
+  });
+
+  it('never asks for a viewer who may not write, open or not (the endpoint refuses a guest)', () => {
+    expect(joinStatesPolling(true, true)).toEqual({ enabled: false, refetchInterval: false });
+    expect(joinStatesPolling(false, true)).toEqual({ enabled: false, refetchInterval: false });
   });
 });
 

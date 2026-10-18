@@ -274,6 +274,16 @@ export function roomBarMenuItems(i: RoomBarMenuInput): MenuItemSpec[] {
   return items;
 }
 
+/**
+ * When the on-call roster's join states are read: only while the People popover (the one place they
+ * show) is open, polling then, and never for a viewer who may not write (a guest's share link is
+ * refused by the endpoint's member permission). Closed, nothing is requested.
+ */
+export function joinStatesPolling(open: boolean, readOnly: boolean): { enabled: boolean; refetchInterval: number | false } {
+  const enabled = open && !readOnly;
+  return { enabled, refetchInterval: enabled ? 5000 : false };
+}
+
 function nextSeq(events: readonly IncidentEvent[]): number {
   let max = -1;
   for (const e of events) if (typeof e.seq === 'number' && e.seq > max) max = e.seq;
@@ -590,11 +600,12 @@ export function RoomBar({
   const peopleTitle = cluster.total === 1 ? '1 in the room' : `${cluster.total} in the room`;
 
   // The on-call roster with each responder's joined state: it lived on the Status tab, which merged
-  // into Comms (T043). Read-only and cheap; the same key the old page used, so a cached answer is shared.
+  // into Comms (T043). Fetched when the People popover opens and polled only while it is open (the
+  // Status page polled it only while its tab was), so a room nobody inspects asks for nothing.
   const { data: onCall } = useQuery({
     queryKey: ['oncall-join-states', slug, incident],
     queryFn: () => getOnCallJoinStates(slug, incident),
-    refetchInterval: 5000,
+    ...joinStatesPolling(pop === 'people', isReadOnly),
   });
   // A viewer who may not write is offered no invite (FR-034); `shareActions` is also absent in a host that has none.
   const invite = isReadOnly ? undefined : shareActions;

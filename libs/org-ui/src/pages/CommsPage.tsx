@@ -299,7 +299,7 @@ export function CommsPage({
   const setView = (next: CommsView): void => {
     setViewState(next);
     try {
-      orgHost().writeQuery({ view: next === 'sent' ? 'sent' : undefined });
+      orgHost().writeQuery(commsViewPatch(next, Boolean(orgHost().readQuery('status'))));
     } catch {
       /* a host with no address keeps the choice in state only */
     }
@@ -386,6 +386,16 @@ export function CommsPage({
       )}
     </DocShell>
   );
+}
+
+/**
+ * The address patch for choosing a view. The view is always written, Draft included: an old
+ * `?status=1` address means Sent when it names no view, so dropping the key for Draft lost the choice
+ * on reload. That retired alias is rewritten to the Comms address the first time a view is chosen
+ * (`onStatusAlias`: only the web address carries it; the panel keeps its destination as state).
+ */
+export function commsViewPatch(next: CommsView, onStatusAlias: boolean): Record<string, string | undefined> {
+  return onStatusAlias ? { view: next, status: undefined, comms: '1' } : { view: next };
 }
 
 /** The view the address names (`&view=sent`), else the draft. */

@@ -95,7 +95,7 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
     expect(gaveup).toContain('No root cause found');
     expect(gaveup).not.toContain('ds-btn--primary');
     const items = (canRetry: boolean) =>
-      headerMenuItems({ phone: false, canStart: false, canRetry, onStart: () => undefined, onShareIncident: () => undefined, onShareAgent: () => undefined, onConnectAssistant: () => undefined });
+      headerMenuItems({ canRetry, onStart: () => undefined, onShareIncident: () => undefined, onShareAgent: () => undefined, onConnectAssistant: () => undefined });
     expect(items(true).map((i) => i.id)).toEqual(['investigate-again', 'share', 'share-agent', 'connect-assistant']);
     expect(items(true)[1].separatorBefore).toBe(true);
     expect(items(false).map((i) => i.id)).toEqual(['share', 'share-agent', 'connect-assistant']);
@@ -112,7 +112,7 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
     const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} />);
     expect(html).toContain('aria-label="More actions"');
     expect(html).toContain('aria-haspopup="menu"');
-    const labels = headerMenuItems({ phone: false, canStart: true, canRetry: false, onStart: () => undefined, onShareIncident: () => undefined, onShareAgent: () => undefined, onConnectAssistant: () => undefined }).map((i) => i.label);
+    const labels = headerMenuItems({ canRetry: false, onStart: () => undefined, onShareIncident: () => undefined, onShareAgent: () => undefined, onConnectAssistant: () => undefined }).map((i) => i.label);
     expect(labels).toEqual(['Share', 'Share with agent', 'Connect an assistant']);
   });
 
@@ -367,20 +367,24 @@ describe('WarRoomHeader — density by width', () => {
     expect(open).toContain('Elapsed');
   });
 
-  it('is back, title, pill and menu on a phone, with Resolve in the pill popover and Start in the menu', () => {
+  it('keeps Start as a visible button on a phone while the room is idle, with Resolve first in the pill popover', () => {
     const closed = renderToStaticMarkup(
       <WarRoomHeader {...baseProps} width={390} openedAt={openedAt} votesNeeded={2} selfMonitoring resolveSlot={<i>RESOLVE</i>} />,
     );
     expect(closed).toContain('data-density="phone"');
+    // The row's one action: a short "Start" whose accessible name is the full one (FR-015).
+    expect(closed).toContain('ds-btn--primary');
+    expect(closed).toMatch(/aria-label="Start investigation"[^>]*>Start</);
+    expect(count(closed, '>Start<')).toBe(1);
+    // Resolve is in the popover, not also in the row; the rest of the row stays bare.
     expect(closed).not.toContain('RESOLVE');
-    expect(closed).not.toContain('Start investigation');
     expect(closed).not.toContain('wr-votes-needed');
     expect(closed).not.toContain('role="timer"');
     expect(closed).not.toContain('Self-monitoring');
     const open = renderToStaticMarkup(
       <WarRoomHeader {...baseProps} width={390} openedAt={openedAt} selfMonitoring resolveSlot={<i>RESOLVE</i>} statePillDefaultOpen />,
     );
-    expect(open).toContain('RESOLVE');
+    expect(count(open, 'RESOLVE')).toBe(1);
     expect(open).toContain('role="timer"');
     expect(open).toContain('Self-monitoring');
     // Resolve comes first in the popover, where it needs no scrolling.
@@ -388,8 +392,33 @@ describe('WarRoomHeader — density by width', () => {
       <WarRoomHeader {...baseProps} width={390} openedAt={openedAt} resolveSlot={<i>RESOLVE</i>} severitySlot={<i>SEVCTL</i>} statePillDefaultOpen />,
     );
     expect(popover.indexOf('RESOLVE')).toBeLessThan(popover.indexOf('SEVCTL'));
-    const items = headerMenuItems({ phone: true, canStart: true, canRetry: false, onStart: () => undefined, onShareIncident: () => undefined, onShareAgent: () => undefined, onConnectAssistant: () => undefined });
-    expect(items[0]).toMatchObject({ id: 'start', label: 'Start investigation' });
+  });
+
+  it('puts Resolve in the phone row once Start is gone (running, concluded), never in the popover as well', () => {
+    for (const investigation of ['running', 'concluded', 'gaveup'] as const) {
+      const closed = renderToStaticMarkup(
+        <WarRoomHeader {...baseProps} width={390} investigation={investigation} status="open" resolveSlot={<i>RESOLVE</i>} />,
+      );
+      expect(count(closed, 'RESOLVE')).toBe(1);
+      expect(closed).not.toContain('Start investigation');
+      expect(closed).not.toContain('ds-btn--primary');
+      // The status words need room the row does not have; the chat's run row carries them.
+      expect(closed).not.toContain('wr-investigation');
+      const open = renderToStaticMarkup(
+        <WarRoomHeader {...baseProps} width={390} investigation={investigation} status="open" resolveSlot={<i>RESOLVE</i>} statePillDefaultOpen />,
+      );
+      expect(count(open, 'RESOLVE')).toBe(1);
+    }
+    // The row slot comes before the menu.
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} width={390} investigation="running" status="open" resolveSlot={<i>RESOLVE</i>} />,
+    );
+    expect(html.indexOf('RESOLVE')).toBeLessThan(html.indexOf('aria-label="More actions"'));
+  });
+
+  it('never repeats Start investigation in the menu on any width', () => {
+    const labels = headerMenuItems({ canRetry: true, onStart: () => undefined, onShareIncident: () => undefined, onShareAgent: () => undefined, onConnectAssistant: () => undefined }).map((i) => i.label);
+    expect(labels).not.toContain('Start investigation');
   });
 
   it('treats an unmeasured header as the widest', () => {

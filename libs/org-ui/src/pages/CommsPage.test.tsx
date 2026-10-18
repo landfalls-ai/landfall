@@ -10,6 +10,7 @@ import {
   CommsPage,
   NO_CHANNEL_NOTE,
   StatusUpdates,
+  commsViewPatch,
   deliveryNote,
   draftSentState,
   ledgerStatus,
@@ -326,6 +327,12 @@ describe('<CommsPage> two views', () => {
     expect(html).toContain('>Not sent</div>'); // the ledger of what did not go out
     expect(html).toContain('a failed one');
     expect(html).not.toContain('data-testid="comms-view-draft"');
+  });
+
+  it('choosing a view always writes it, and rewrites the retired status address to the Comms one', () => {
+    expect(commsViewPatch('draft', false)).toEqual({ view: 'draft' });
+    expect(commsViewPatch('sent', false)).toEqual({ view: 'sent' });
+    expect(commsViewPatch('draft', true)).toEqual({ view: 'draft', status: undefined, comms: '1' });
   });
 
   it('StatusPage is the same page on its Sent view, for the one release the alias lives', () => {

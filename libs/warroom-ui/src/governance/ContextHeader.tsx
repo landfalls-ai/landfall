@@ -4,8 +4,8 @@
 //
 // specs/20261018-ui-overhaul (T045): it used to lead with a counts line ("3 in
 // context · 3 waiting · 1 removed · times in UTC"), which the filter chips just
-// below it repeat with the same numbers. The line is gone. "times in UTC" is a
-// tooltip on the ledger's time column (LedgerView), and "No agents joined" is the
+// below it repeat with the same numbers. The line is gone. "times in UTC" is the
+// ledger's visible time column header (LedgerView), and "No agents joined" is the
 // room bar's people popover ("Nobody has joined yet"), so the sync pill appears
 // only when there is a roster to be up to date with.
 import React from 'react';

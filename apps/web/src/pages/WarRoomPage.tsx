@@ -660,6 +660,9 @@ export function WarRoomPage({
                 slug={slug}
                 incident={incident}
                 active={view}
+                // The same count the canvas view puts on its own tab, so the badge does not vanish
+                // on the other three views.
+                canvasCount={widgets.length + pinnedWidgets.length}
                 trailingRef={docPage ? setDocTrailingSlot : undefined}
                 trailing={
                   doc && (doc.note || doc.actions) ? (

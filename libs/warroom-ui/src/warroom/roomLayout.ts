@@ -77,8 +77,9 @@ export const HEADER_PHONE_MAX_WIDTH = 720;
  *  - `wide`     (1000 and up, or unmeasured): the back link with its word, a classification chip.
  *  - `full`     (828 to 999): the whole row, back as an arrow, the votes chip as a count.
  *  - `compact`  (720 to 827): the same without the timer, which moves into the pill's popover.
- *  - `phone`    (under 720): back, title, state pill, the menu. Start investigation and Resolve
- *    move into the menu and the pill's popover so the header stays one short row.
+ *  - `phone`    (under 720): back, title, state pill, one action and the menu. The action is a short
+ *    Start while the room is idle, else Resolve (which is then the top of the pill's popover, never
+ *    both), so each stays a visible control and the header one short row; the title gives way.
  */
 export type HeaderDensity = 'wide' | 'full' | 'compact' | 'phone';
 
