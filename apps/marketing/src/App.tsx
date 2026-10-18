@@ -28,14 +28,6 @@ import {
   PRODUCT_SHOT_CAPTION,
 } from './product-shot';
 import beaconMascot from './assets/sprites/beacon-mascot.svg';
-import iconStorm from './assets/sprites/icon-storm.svg';
-import iconShip from './assets/sprites/icon-ship.svg';
-import iconSun from './assets/sprites/icon-sun.svg';
-import voyageWebm from './assets/voyage-storm-to-shore.webm';
-import voyageMp4 from './assets/voyage-storm-to-shore.mp4';
-import voyageStill from './assets/voyage-storm-to-shore-still.png';
-import mapFragmented from './assets/figures-catalogue/map-fragmented.svg';
-import mapTogether from './assets/figures-catalogue/map-together.svg';
 import grandbo from './assets/figures-catalogue/grandbo.svg';
 
 /** The sections the `landing.section_viewed` funnel step tracks
@@ -81,25 +73,21 @@ const CREATE_ORG_URL = withSearchParam(APP_URL, 'start', 'create');
 const STAGES = [
   {
     n: '01',
-    icon: iconStorm,
     title: 'Triggered',
     body: "An alert opens one room with its context. A person can page on-call with its link, and no update goes to Slack or Teams without a person's approval.",
   },
   {
     n: '02',
-    icon: iconShip,
     title: 'Converge',
     body: "Responders open the link, and each one's harness joins. What a harness finds is staged until the room admits it. Beacon narrates what the telemetry shows and charts it.",
   },
   {
     n: '03',
-    icon: beaconMascot,
     title: 'Mitigate',
     body: 'The crew fixes it in their own tools. Beacon suggests a fix and what it would touch; Landfall never runs a change. Managers read status from the room.',
   },
   {
     n: '04',
-    icon: iconSun,
     title: 'Landfall',
     body: 'All-clear. The postmortem is already drafted, its root cause taken from admitted findings only. Then the second brain learns from them.',
   },
@@ -160,94 +148,6 @@ const FEATURES = [
     body: 'AWS through a read-only role in your own account, no keys handed over, plus Datadog, Coralogix, Grafana, Prometheus, Loki, Azure, GCP, Sentry and GitHub. Kubernetes and MySQL through a small read-only agent that only connects out. For security: GuardDuty, Security Hub, AWS WAF and Cortex XDR. Keys you add stay in a secrets manager, and agents and widgets read through a proxy that never hands them one.',
   },
 ];
-
-/** The voyage loop: a WebM with an MP4 fallback and a still poster, replacing
- * a 705 KB GIF that looped forever. It never autoplays: playback starts from
- * an effect, only while it is on screen, never under prefers-reduced-motion,
- * and the button below it pauses and resumes it. Without JavaScript the
- * poster is what shows. */
-function VoyageAnimation(): React.ReactElement {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const userPaused = useRef(false);
-  const [playing, setPlaying] = useState(false);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return undefined;
-    // React does not reliably reflect `muted` onto a hydrated element, and a
-    // browser only allows script-started playback of a muted video.
-    video.muted = true;
-    const reduce =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) return undefined;
-    const play = (): void => {
-      if (userPaused.current) return;
-      video.play().then(
-        () => setPlaying(true),
-        () => setPlaying(false),
-      );
-    };
-    if (typeof IntersectionObserver === 'undefined') {
-      play();
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            play();
-          } else if (!video.paused) {
-            video.pause();
-            setPlaying(false);
-          }
-        }
-      },
-      { threshold: 0.25 },
-    );
-    observer.observe(video);
-    return () => observer.disconnect();
-  }, []);
-
-  const toggle = (): void => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (video.paused) {
-      userPaused.current = false;
-      video.muted = true;
-      video.play().then(
-        () => setPlaying(true),
-        () => setPlaying(false),
-      );
-    } else {
-      userPaused.current = true;
-      video.pause();
-      setPlaying(false);
-    }
-  };
-
-  return (
-    <div className="lf-voyage-anim">
-      <video
-        ref={videoRef}
-        muted
-        loop
-        playsInline
-        preload="none"
-        poster={voyageStill}
-        width={640}
-        height={360}
-        aria-label="Pixel-art loop of the four stages: a ship rides out a lightning storm, crosses open water as the sky clears, follows Beacon's lighthouse beam, and arrives at a calm island shore under a smiling sun."
-      >
-        <source src={voyageWebm} type="video/webm" />
-        <source src={voyageMp4} type="video/mp4" />
-      </video>
-      <button type="button" className="lf-anim-toggle" onClick={toggle}>
-        {playing ? 'Pause animation' : 'Play animation'}
-      </button>
-    </div>
-  );
-}
 
 interface VisitState {
   /** False on the prerender and the first client render, so hydration stays
@@ -531,37 +431,6 @@ export function App(): React.ReactElement {
               what it learns reaches the others as a pasted dump, a screenshot or a DM.
             </p>
 
-            <div className="lf-figure-pair">
-              <figure className="lf-figure">
-                <img
-                  src={mapFragmented}
-                  alt="A pixel-art sea chart with five differently colored ships on tangled, crossing dotted routes, all heading for the same marked island with no coordination between them."
-                  width={168}
-                  height={120}
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption>
-                  <span className="lf-fig-label lf-fig-label--now">Today</span>
-                  Five responders, five private harness sessions. Nobody sees the other four.
-                </figcaption>
-              </figure>
-              <figure className="lf-figure">
-                <img
-                  src={mapTogether}
-                  alt="The same pixel-art sea chart redrawn: the five colors are now crew aboard a single ship following one clear route to the marked island."
-                  width={168}
-                  height={120}
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption>
-                  <span className="lf-fig-label lf-fig-label--next">With Landfall</span>
-                  One war room. Every person and every agent on the same live context.
-                </figcaption>
-              </figure>
-            </div>
-
             <div className="lf-grid lf-grid-4">
               <Card raised>
                 <h3 className="lf-card-title">The state lives nowhere</h3>
@@ -705,7 +574,7 @@ export function App(): React.ReactElement {
                 </Card>
               ))}
             </div>
-            {PRODUCT_SHOT_URL ? (
+            {PRODUCT_SHOT_URL && (
               <figure className="lf-figure lf-figure--shot">
                 <img
                   src={PRODUCT_SHOT_URL}
@@ -716,23 +585,6 @@ export function App(): React.ReactElement {
                   decoding="async"
                 />
                 <figcaption>{PRODUCT_SHOT_CAPTION}</figcaption>
-              </figure>
-            ) : (
-              // Until the screenshot is committed (product-shot.ts), the slot
-              // shows the shared chart, with a caption that claims nothing
-              // about the product's screens.
-              <figure className="lf-figure lf-figure--shot lf-figure--placeholder">
-                <img
-                  src={mapTogether}
-                  alt="A pixel-art sea chart: five colors as crew aboard a single ship, on one route to the marked island."
-                  width={168}
-                  height={120}
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption>
-                  One room, one route: the whole crew works from the same live context.
-                </figcaption>
               </figure>
             )}
             <div className="lf-mid-cta">
@@ -752,12 +604,10 @@ export function App(): React.ReactElement {
           <div className="lf-container">
             <div className="lf-eyebrow lf-eyebrow--onDark">How it works</div>
             <h2 className="lf-h2 lf-h2--onDark">One room, alert to postmortem.</h2>
-            <VoyageAnimation />
             <div className="lf-grid lf-grid-4 lf-stage-grid">
               {STAGES.map((s) => (
                 <div className="lf-stage" key={s.n}>
                   <div className="lf-stage-head">
-                    <img src={s.icon} alt="" className="lf-stage-icon" />
                     <div>
                       <span className="lf-stage-n">Stage {s.n}</span>
                       <h3 className="lf-card-title lf-card-title--onDark">{s.title}</h3>
