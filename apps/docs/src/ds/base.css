@@ -379,7 +379,9 @@ p.lead {
   text-decoration: none;
   color: inherit;
   background: var(--sf);
-  transition: border-color 120ms ease, background 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
 }
 .doc-card:hover {
   border-color: var(--acbd);
@@ -623,28 +625,39 @@ tbody tr:last-child td {
   justify-content: space-between;
   gap: 10px;
   padding: 7px 10px 7px 14px;
-  background: var(--sf2);
-  border-bottom: 1px solid var(--hair);
+  background: #1f1f1f;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 .code-title {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--t3);
+  display: flex;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+.code-title::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff5f57;
+  box-shadow:
+    18px 0 0 #febc2e,
+    36px 0 0 #28c840;
+  margin-right: 54px;
 }
 .code-copy {
   font-size: 12px;
   font-weight: 500;
-  border: 1px solid var(--bd);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 6px;
-  background: var(--sf);
-  color: var(--t1);
+  background: transparent;
+  color: #f2f2f2;
   padding: 3px 10px;
   cursor: pointer;
 }
 .code-copy:hover {
-  background: var(--acdim);
+  background: rgba(255, 255, 255, 0.12);
 }
 .code-frame .code-block {
   border-radius: 0;
@@ -726,7 +739,9 @@ tbody tr:last-child td {
   text-decoration: none;
   color: var(--t1);
   min-width: 170px;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
 }
 .pn:hover {
   border-color: var(--acbd);

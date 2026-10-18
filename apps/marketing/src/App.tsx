@@ -148,6 +148,14 @@ const MEMORY_LEARNS = [
 
 const FEATURES = [
   {
+    title: 'On-call schedules',
+    body: 'Run on-call inside Landfall, no other tool needed. Build schedules with weekly shifts, time zones and weekday-only layers, and escalation policies that say who is paged next. Pages go by Slack DM or email with one-click acknowledge, escalate on silence, and the incoming responder gets a catch-up at handoff. PagerDuty still works if you keep it.',
+  },
+  {
+    title: 'Routing rules and automatic paging',
+    body: 'An ordered list of rules picks the escalation policy and urgency for each new alert, optionally only within support hours. When an administrator has turned automatic paging on, a high-urgency alert wakes the first responder without anyone clicking, and the room shows which rule did it.',
+  },
+  {
     title: 'Live war room',
     body: 'One thread for people, Beacon and every harness, with mentions, replies, reactions and search.',
   },
@@ -520,14 +528,20 @@ export function App(): React.ReactElement {
             </div>
             <div className="lf-byoa-side">
               <div className="lf-code" role="group" aria-label="Install the landfall CLI">
-                <span className="lf-code-line lf-code-comment"># macOS / Linux</span>
-                <span className="lf-code-line">brew tap landfalls-ai/landfall</span>
-                <span className="lf-code-line">brew install landfall</span>
-                <span className="lf-code-line lf-code-comment">
-                  # sign in, then wire up your agents
-                </span>
-                <span className="lf-code-line">landfall login</span>
-                <span className="lf-code-line">landfall install</span>
+                <div className="lf-code-bar" aria-hidden="true">
+                  <span className="lf-code-dots" />
+                  <span className="lf-code-title">Terminal</span>
+                </div>
+                <div className="lf-code-body">
+                  <span className="lf-code-line lf-code-comment"># macOS / Linux</span>
+                  <span className="lf-code-line">brew tap landfalls-ai/landfall</span>
+                  <span className="lf-code-line">brew install landfall</span>
+                  <span className="lf-code-line lf-code-comment">
+                    # sign in, then wire up your agents
+                  </span>
+                  <span className="lf-code-line">landfall login</span>
+                  <span className="lf-code-line">landfall install</span>
+                </div>
               </div>
               <div
                 className="lf-transcript-group"
