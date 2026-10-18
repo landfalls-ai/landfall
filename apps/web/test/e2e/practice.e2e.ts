@@ -399,9 +399,9 @@ test.describe('Demo sandbox: from the Incidents tab to a demo room', () => {
     await page.goto(INCIDENTS);
     await expect(page.getByTestId('practice-demo-button')).toHaveText('Demo in progress');
 
-    const demoRow = page.locator('a.od-row', { hasText: 'Checkout 5xx through CloudFront' });
+    const demoRow = page.locator('tr.ds-table-row', { hasText: 'Checkout 5xx through CloudFront' });
     await expect(demoRow.getByText('Demo', { exact: true })).toBeVisible();
-    const realRow = page.locator('a.od-row', { hasText: 'Search latency above 2s' });
+    const realRow = page.locator('tr.ds-table-row', { hasText: 'Search latency above 2s' });
     await expect(realRow.getByText('Demo', { exact: true })).toHaveCount(0);
 
     await page.getByTestId('practice-demo-button').click();
@@ -466,7 +466,7 @@ test.describe('Demo sandbox screens', () => {
 
       await page.goto(INCIDENTS);
       await expect(page.getByTestId('practice-demo-button')).toBeVisible();
-      await expect(page.locator('a.od-row')).toHaveCount(1);
+      await expect(page.locator('tr.ds-table-row')).toHaveCount(1);
       await shot('01-incidents-demo-button');
 
       await page.getByTestId('practice-demo-button').click();
@@ -523,7 +523,7 @@ test.describe('Demo sandbox screens', () => {
       await signIn(page);
       await page.goto(INCIDENTS);
       await expect(page.getByTestId('practice-demo-button')).toHaveText('Demo in progress');
-      await expect(page.locator('a.od-row')).toHaveCount(2);
+      await expect(page.locator('tr.ds-table-row')).toHaveCount(2);
       await shot('08-incidents-demo-in-progress');
       await page.getByTestId('practice-demo-button').click();
       await expect(page.getByTestId('practice-in-progress')).toBeVisible();

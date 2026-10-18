@@ -20,7 +20,15 @@
 // incidents ever, rendering "N incidents excluded" would misleadingly imply
 // something was just filtered out of THIS view. Reasonable default (spec.md
 // Edge Cases): render nothing at all when the count is zero.
+//
+// specs/20261018-ui-overhaul (T051, review "Home"): the note was a grey
+// sentence under the tiles. It is now an InfoTip beside the KPI row, so the
+// page keeps its numbers loud and the disclosure stays one hover away. It still
+// states the real count (FR-001/S5), because a reader reconciling against the
+// Incidents tab needs the number, not only the policy.
+
 import React from 'react';
+import { InfoTip } from '@landfall/warroom-ui';
 
 export interface ExclusionNoteProps {
   /** From `OrgMetrics.excludedIncidentCount` — the org's current demo +
@@ -28,21 +36,22 @@ export interface ExclusionNoteProps {
   excludedIncidentCount: number;
 }
 
+/** The InfoTip's sentence for a count, or `null` when nothing was excluded. */
+export function exclusionNoteText(excludedIncidentCount: number): string | null {
+  if (excludedIncidentCount <= 0) return null;
+  const noun = excludedIncidentCount === 1 ? 'incident' : 'incidents';
+  return `Excludes ${excludedIncidentCount} demo and self-monitoring ${noun}.`;
+}
+
 /**
  * Renders nothing when `excludedIncidentCount` is `0` (Edge Case: an org with
  * no excluded incidents ever should not imply a filter just ran on this
- * view). Otherwise states the policy AND the actual count (FR-001/S5) using
- * the existing `od-muted` CSS class already used elsewhere on this page for
- * secondary/explanatory text — no new visual language.
+ * view). Otherwise an InfoTip that states the policy AND the actual count.
  */
-export function ExclusionNote({ excludedIncidentCount }: ExclusionNoteProps): React.ReactElement | null {
-  if (excludedIncidentCount <= 0) return null;
-
-  const noun = excludedIncidentCount === 1 ? 'incident is' : 'incidents are';
-
-  return (
-    <p className="od-muted" style={{ marginTop: 8 }}>
-      {excludedIncidentCount} demo/self-monitoring {noun} excluded from these totals.
-    </p>
-  );
+export function ExclusionNote({
+  excludedIncidentCount,
+}: ExclusionNoteProps): React.ReactElement | null {
+  const text = exclusionNoteText(excludedIncidentCount);
+  if (text === null) return null;
+  return <InfoTip label="About these totals">{text}</InfoTip>;
 }

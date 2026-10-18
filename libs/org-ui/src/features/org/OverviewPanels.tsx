@@ -1,12 +1,19 @@
-// OverviewPanels: what the Overview home shows beyond the five numbers. Four
-// short panels, each answering a question a person opens the home page with:
-// what is on fire now, what happened lately, what should we fix, and what has
-// Landfall learned about us. Each panel reads on its own and fails on its own,
-// so one source failing never blanks the page: the server settles its four reads
-// on their own and names any it could not read (`api/overview.ts`). Every panel links to the
-// full surface it summarises; nothing here changes anything.
+// OverviewPanels: what Home shows beyond its three numbers. Three short panels,
+// each answering a question a person opens the home page with: what is on fire
+// now, what should we fix, and what has Landfall learned about us. Each panel
+// reads on its own and fails on its own, so one source failing never blanks the
+// page: the server settles its four reads on their own and names any it could
+// not read (`api/overview.ts`). Every panel links to the full surface it
+// summarises; nothing here changes anything.
+//
+// specs/20261018-ui-overhaul (T051, review "Home"): "Recently settled" is gone
+// (the Incidents list's Closed view is where history lives, and four panels
+// left a lone orphan at 1440), so three panels fit one row. An empty panel
+// says "None yet." and puts its one explanatory sentence in an InfoTip beside
+// the title; the lessons list shows titles only, because the summaries doubled
+// the panel's height and repeated what the second brain page says.
 import React from 'react';
-import { Badge, severityTone } from '@landfall/warroom-ui';
+import { Badge, InfoTip, severityTone } from '@landfall/warroom-ui';
 import type { Incident } from '../../api';
 import { handleLinkClick, href } from '../../host';
 import { IMPROVEMENT_KIND_LABEL, MATURITY_LABEL, MATURITY_ORDER, PRIORITY_LABEL } from '../grandbo/belief';
@@ -16,19 +23,31 @@ import { ageLabel, leadingImprovements, openIncidents, recentlySettled, summariz
 
 function Panel({
   title,
+  info,
   seeAll,
   children,
 }: {
   title: string;
-  seeAll?: { label: string; to: string };
+  /** An InfoTip beside the title: the sentence that used to fill an empty panel. */
+  info?: React.ReactNode;
+  /** The link to the full surface. `label` is what it says, `name` what a screen reader hears. */
+  seeAll?: { label: string; name: string; to: string };
   children: React.ReactNode;
 }): React.ReactElement {
   return (
     <section className="od-panel">
       <header className="od-panel-head">
-        <span className="ds-label">{title}</span>
+        <span className="od-panel-title">
+          <span className="ds-label">{title}</span>
+          {info}
+        </span>
         {seeAll && (
-          <a className="od-panel-link" href={seeAll.to} onClick={(e) => handleLinkClick(e, seeAll.to)}>
+          <a
+            className="od-panel-link"
+            href={seeAll.to}
+            aria-label={seeAll.name}
+            onClick={(e) => handleLinkClick(e, seeAll.to)}
+          >
             {seeAll.label}
           </a>
         )}
@@ -57,35 +76,30 @@ function IncidentLine({ slug, incident }: { slug: string; incident: Incident }):
   );
 }
 
-/** Open incidents first, then the last few that settled. Both draw from the one overview read. */
-function IncidentPanels({ slug }: { slug: string }): React.ReactElement {
+/** Open incidents, most severe first. The latest settled one only dates the "Nothing open." line. */
+function IncidentPanel({ slug }: { slug: string }): React.ReactElement {
   const { data, isLoading, isError } = useOrgOverview(slug);
   const items = data?.incidents ?? [];
   const failed = isError || (data !== undefined && data.incidents === null);
   const open = openIncidents(items, 4);
-  const settled = recentlySettled(items, 5);
+  const settled = recentlySettled(items, 1);
   return (
-    <>
-      <Panel title="Happening now" seeAll={{ label: 'All incidents', to: href.incidents(slug) }}>
-        {isLoading && <SkeletonLines count={2} />}
-        {failed && <PanelNote>Could not load incidents.</PanelNote>}
-        {data && !failed && open.length === 0 && (
-          <PanelNote>
-            Nothing open.{settled[0] ? ` The latest incident started ${ageLabel(settled[0].createdAt)}.` : ''}
-          </PanelNote>
-        )}
-        {open.map((i) => (
-          <IncidentLine key={i.id} slug={slug} incident={i} />
-        ))}
-      </Panel>
-      <Panel title="Recently settled" seeAll={{ label: 'History', to: href.incidents(slug) }}>
-        {isLoading && <SkeletonLines count={2} />}
-        {data && !failed && settled.length === 0 && <PanelNote>No settled incidents yet. They appear here once resolved.</PanelNote>}
-        {settled.map((i) => (
-          <IncidentLine key={i.id} slug={slug} incident={i} />
-        ))}
-      </Panel>
-    </>
+    <Panel
+      title="Happening now"
+      seeAll={{ label: 'View', name: 'View all incidents', to: href.incidents(slug) }}
+    >
+      {isLoading && <SkeletonLines count={2} />}
+      {failed && <PanelNote>Could not load incidents.</PanelNote>}
+      {data && !failed && open.length === 0 && (
+        <PanelNote>
+          Nothing open.
+          {settled[0] ? ` The latest incident started ${ageLabel(settled[0].createdAt)}.` : ''}
+        </PanelNote>
+      )}
+      {open.map((i) => (
+        <IncidentLine key={i.id} slug={slug} incident={i} />
+      ))}
+    </Panel>
   );
 }
 
@@ -95,12 +109,20 @@ function ImprovementsPanel({ slug }: { slug: string }): React.ReactElement {
   const failed = isError || (overview !== undefined && overview.improvements === null);
   const lead = leadingImprovements(data ?? [], 4);
   return (
-    <Panel title="Suggested improvements" seeAll={{ label: 'All in the second brain', to: href.grandbo(slug) }}>
+    <Panel
+      title="Suggested improvements"
+      info={
+        <InfoTip label="About suggested improvements">Added when a review recommends one.</InfoTip>
+      }
+      seeAll={{
+        label: 'View',
+        name: 'View all improvements in the second brain',
+        to: href.grandbo(slug),
+      }}
+    >
       {isLoading && <SkeletonLines count={2} />}
       {failed && <PanelNote>Could not load improvements.</PanelNote>}
-      {data && lead.length === 0 && (
-        <PanelNote>No open improvements. One appears when a learning review recommends it after an incident.</PanelNote>
-      )}
+      {data && lead.length === 0 && <PanelNote>None yet.</PanelNote>}
       {lead.map((imp) => (
         <div key={imp.id} className="od-panel-row od-panel-row--static">
           <span className="od-panel-row-title">{imp.title}</span>
@@ -120,12 +142,14 @@ function LearnedPanel({ slug }: { slug: string }): React.ReactElement {
   const failed = isError || (data !== undefined && data.memory === null);
   const summary = summarizeBrain(data?.memory ?? [], 3);
   return (
-    <Panel title="What Landfall has learned about you" seeAll={{ label: 'Company second brain', to: href.grandbo(slug) }}>
+    <Panel
+      title="Company second brain"
+      info={<InfoTip label="About the second brain">Written after each resolved incident.</InfoTip>}
+      seeAll={{ label: 'View', name: 'View the company second brain', to: href.grandbo(slug) }}
+    >
       {isLoading && <SkeletonLines count={2} />}
       {failed && <PanelNote>Could not load what has been learned.</PanelNote>}
-      {!isLoading && !failed && summary.total === 0 && (
-        <PanelNote>Nothing yet. The second brain learns on its own after each resolved incident.</PanelNote>
-      )}
+      {!isLoading && !failed && summary.total === 0 && <PanelNote>None yet.</PanelNote>}
       {summary.total > 0 && (
         <>
           <div className="od-panel-figures">
@@ -144,7 +168,6 @@ function LearnedPanel({ slug }: { slug: string }): React.ReactElement {
           {summary.top.map((e) => (
             <div key={e.id} className="od-panel-lesson">
               <div className="od-panel-lesson-title">{e.title}</div>
-              <div className="od-muted">{e.summary}</div>
             </div>
           ))}
         </>
@@ -156,7 +179,7 @@ function LearnedPanel({ slug }: { slug: string }): React.ReactElement {
 export function OverviewPanels({ slug }: { slug: string }): React.ReactElement {
   return (
     <div className="od-panels">
-      <IncidentPanels slug={slug} />
+      <IncidentPanel slug={slug} />
       <ImprovementsPanel slug={slug} />
       <LearnedPanel slug={slug} />
     </div>

@@ -3,9 +3,15 @@
 // and a description are optional, and what is entered is sent to the same
 // incident-create call. String-rendered (react-dom/server, no jsdom), so the
 // submit path is covered through the pure `declareInput` rule.
+// specs/20261018-ui-overhaul (T053): no subtitle, no "(optional)" labels, the
+// one required field marked "*", the description behind "Add details".
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DeclareIncidentButton } from './DeclareIncidentButton';
-import { DECLARE_DESCRIPTION_MAX, DECLARE_TITLE_MAX, DeclareIncidentDialog, declareInput } from './DeclareIncidentDialog';
+import {
+  DECLARE_DESCRIPTION_MAX,
+  DECLARE_TITLE_MAX,
+  DeclareIncidentDialog,
+  declareInput,
+} from './DeclareIncidentDialog';
 
 const noop = (): void => undefined;
 
@@ -13,7 +19,7 @@ describe('declareInput', () => {
   it('requires a name', () => {
     expect(declareInput({ title: '', severity: '', description: '' })).toEqual({
       ok: false,
-      error: 'Give the incident a short name so people know what the room is for.',
+      error: 'Add a short name.',
     });
     expect(declareInput({ title: '   ', severity: 'sev1', description: 'x' }).ok).toBe(false);
   });
@@ -45,15 +51,39 @@ describe('declareInput', () => {
 });
 
 describe('<DeclareIncidentDialog>', () => {
-  it('asks for a name, an optional severity and an optional description', () => {
+  it('opens on two fields: a required name and a severity', () => {
     const html = renderToStaticMarkup(<DeclareIncidentDialog slug="acme" onClose={noop} />);
     expect(html).toContain('Declare an incident');
     expect(html).toContain('What is happening?');
     expect(html).toMatch(/<input[^>]*name="title"[^>]*required/);
+    // The one required field is marked; nothing says "(optional)".
+    expect(html).toMatch(/What is happening\?<span[^>]*aria-hidden="true"[^>]*> \*<\/span>/);
+    expect(html).not.toContain('optional');
     expect(html).toContain('Not sure yet');
-    for (const s of ['SEV1 · Critical', 'SEV2 · Major', 'SEV3 · Minor', 'SEV4 · Low']) expect(html).toContain(s);
-    expect(html).toContain('name="description"');
-    expect(html).toContain('You are recorded as the person who declared it');
+    for (const s of ['SEV1 · Critical', 'SEV2 · Major', 'SEV3 · Minor', 'SEV4 · Low'])
+      expect(html).toContain(s);
+  });
+
+  it('keeps the description behind "Add details" until it is asked for', () => {
+    const folded = renderToStaticMarkup(<DeclareIncidentDialog slug="acme" onClose={noop} />);
+    expect(folded).toContain('Add details');
+    expect(folded).toContain('aria-expanded="false"');
+    expect(folded).not.toContain('name="description"');
+    const open = renderToStaticMarkup(
+      <DeclareIncidentDialog slug="acme" onClose={noop} initial={{ description: '5xx on /pay' }} />,
+    );
+    expect(open).toContain('name="description"');
+    expect(open).toContain('What you see so far');
+    expect(open).not.toContain('Add details');
+  });
+
+  it('has no subtitle; the one useful sentence is an InfoTip beside the title', () => {
+    const html = renderToStaticMarkup(<DeclareIncidentDialog slug="acme" onClose={noop} />);
+    expect(html).not.toContain('Opens a room for it');
+    expect(html).not.toContain('anyone you share the room');
+    expect(html).toContain('aria-label="About declaring an incident"');
+    // The dialog is still named by its plain label, not by the InfoTip button.
+    expect(html).toContain('aria-label="Declare an incident"');
   });
 
   it('cannot be submitted until there is a name', () => {
@@ -67,16 +97,5 @@ describe('<DeclareIncidentDialog>', () => {
   it('uses plain sentences without dashes', () => {
     const html = renderToStaticMarkup(<DeclareIncidentDialog slug="acme" onClose={noop} />);
     expect(html).not.toContain('—');
-  });
-});
-
-describe('<DeclareIncidentButton>', () => {
-  it('opens the dialog instead of creating an untitled incident', () => {
-    const closed = renderToStaticMarkup(<DeclareIncidentButton slug="acme" />);
-    expect(closed).toContain('+ Declare incident');
-    expect(closed).toContain('aria-haspopup="dialog"');
-    expect(closed).not.toContain('declare-incident-form');
-    const open = renderToStaticMarkup(<DeclareIncidentButton slug="acme" initiallyOpen />);
-    expect(open).toContain('declare-incident-form');
   });
 });

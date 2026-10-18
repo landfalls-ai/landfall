@@ -78,29 +78,64 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.od-stat {
+/* Home's three numbers (specs/20261018-ui-overhaul, T051). Open leads: the largest
+   numeral, in the default text color (it used the grey `--am` warning tone).
+   MTTR and MTTA follow at the section-title size. Weights stay 400 and 600. */
+.od-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--sp-3);
+}
+.od-kpi {
+  flex: 1 1 140px;
+  min-width: 0;
   background: var(--sf);
   border: 1px solid var(--hair);
   border-radius: 14px;
-  padding: 16px 18px;
-  min-width: 150px;
-  flex: 1 1 150px;
+  padding: var(--sp-3) var(--sp-4);
 }
-.od-stat-value {
+.od-kpi--lead {
+  flex: 1.6 1 200px;
+  border-color: var(--acbd);
+}
+.od-kpi-value {
+  margin-top: var(--sp-1);
   font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 700;
-  margin-top: 6px;
+  font-size: var(--fs-18);
+  font-weight: 600;
+  color: var(--t2);
   font-variant-numeric: tabular-nums;
 }
-.od-stat-value--good {
-  color: var(--gn);
+.od-kpi--lead .od-kpi-value {
+  font-size: var(--fs-28);
+  color: var(--t1);
 }
+.od-kpis-info {
+  display: flex;
+  align-items: center;
+}
+/* Phones: the three tiles share one row, compact, rather than two and a straggler. */
+@media (max-width: 480px) {
+  .od-kpis {
+    flex-wrap: nowrap;
+    gap: var(--sp-2);
+  }
+  .od-kpi,
+  .od-kpi--lead {
+    flex: 1 1 0;
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .od-kpi-value {
+    margin-top: 0;
+  }
+  .od-kpis-info {
+    flex: none;
+  }
+}
+/* The SLO panel still colors a burn multiple above 1. */
 .od-stat-value--warn {
   color: var(--am);
-}
-.od-stat-value--crit {
-  color: var(--rd);
 }
 .od-breakdown {
   background: var(--sf);
@@ -118,80 +153,156 @@
 .od-breakdown-row b {
   font-variant-numeric: tabular-nums;
 }
-/* The incident tile. Two stacked rows: `.od-row-top` (title/badges/status/
- * date — the original single-line layout) and, only when the incident came
- * from a trigger, `.od-row-alert` (integration badge + entity + context). */
-.od-row {
+/* The incident list (specs/20261018-ui-overhaul, T052): a `DataTable` with a
+   toolbar above it. Fixed layout so the title takes what the narrow columns
+   leave and ellipsizes instead of widening the table; compact cell padding so
+   about thirteen rows fit a 1366x768 window with the toolbar and the page bar. */
+.od-inc-toolbar {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  background: var(--sf);
-  border: 1px solid var(--hair);
-  border-radius: 12px;
-  padding: 12px 16px;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+.od-inc-search {
+  flex: 1 1 200px;
+  max-width: 320px;
+  margin-left: auto;
+  padding: 6px var(--sp-3);
+}
+.od-inc-banner {
+  margin-bottom: var(--sp-3);
+}
+@media (max-width: 480px) {
+  .od-inc-search {
+    max-width: none;
+    margin-left: 0;
+  }
+}
+.od-inc .ds-table {
+  table-layout: fixed;
+}
+.od-inc .ds-table th,
+.od-inc .ds-table td {
+  padding: 6px var(--sp-3);
+}
+.od-inc .ds-table-name {
+  overflow: hidden;
+}
+.od-inc .ds-table-row {
+  cursor: pointer;
+}
+.od-inc--refreshing {
+  opacity: 0.6;
+  transition: opacity 120ms;
+}
+.od-inc-cell {
+  min-width: 0;
+}
+.od-inc-titleline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.od-inc-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--t1);
   text-decoration: none;
-  transition: border-color 120ms;
 }
-a.od-row:hover {
-  border-color: var(--acbd);
+.od-inc-link:hover {
+  text-decoration: underline;
+}
+.od-inc-titleline > .ds-badge {
+  flex: none;
+}
+.od-inc-sub {
+  min-width: 0;
+  font-size: var(--fs-12);
+  font-weight: 400;
+  line-height: 1.3;
+}
+.od-inc-entity {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  color: var(--t3);
   text-decoration: none;
 }
-.od-row-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.od-inc-entity:hover {
+  color: var(--t1);
+  text-decoration: underline;
 }
-.od-row-title {
-  font-family: var(--font-display);
+.od-inc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 600;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-transform: capitalize;
   white-space: nowrap;
 }
-.od-row-date {
-  font-family: var(--mono);
-  font-size: 12px;
+.od-inc-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.od-inc-status--open {
+  color: var(--t1);
+}
+.od-inc-status--resolved {
+  color: var(--gn);
+}
+.od-inc-status--archived {
   color: var(--t3);
 }
-/* On a phone the badges took the whole line and the title was cut to three
- * letters ("Che..."), more so once a demo room adds its Demo pill. The title
- * gets its own line there; the badges, status and date follow under it. */
-@media (max-width: 640px) {
-  .od-row-top {
-    flex-wrap: wrap;
-    gap: 6px 10px;
-  }
-  .od-row-title {
-    flex: 1 1 100%;
-    white-space: normal;
-  }
-}
-/* The alert line: which integration it came from, what entity it named, and
- * the trigger normalizer's own summary of it. */
-.od-row-alert {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--t3);
-  overflow: hidden;
-}
-.od-row-alert-entity {
-  font-family: var(--mono);
-  font-weight: 600;
+.od-inc-age {
   color: var(--t2);
-  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
-.od-row-alert-context {
-  flex: 1;
-  min-width: 0;
+.od-inc-source {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--t2);
+}
+.od-inc-more {
+  margin-top: var(--sp-3);
+}
+/* Under 480px the table stacks into cards (DataTable's own rule). The incident card
+   is two lines, not four: the title, then severity, status and age on one line with
+   no labels, the way the row reads on a wide screen. */
+@container ds-table (max-width: 479px) {
+  .od-inc .ds-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-1) var(--sp-3);
+  }
+  .od-inc .ds-table th.ds-table-name {
+    flex: 1 1 100%;
+    padding: 0;
+  }
+  .od-inc .ds-table td {
+    display: inline-flex;
+    padding: 0;
+    text-align: start;
+  }
+  .od-inc .ds-table td[data-label]::before {
+    content: none;
+  }
+  /* A missing severity is a dash in a column; on a card it is just noise before the status. */
+  .od-inc .od-inc-none {
+    display: none;
+  }
 }
 .od-muted {
   color: var(--t3);
@@ -220,19 +331,6 @@ a.od-row:hover {
   color: var(--t3);
 }
 
-/* Feature 040 US3 — self-monitoring coverage-unknown banner (contracts/coverage-api.md
-   §5). Amber, never green: it reports "unverified", never "healthy". */
-.od-coverage-banner {
-  border: 1px solid var(--ambd);
-  border-left: 3px solid var(--am);
-  border-radius: 10px;
-  background: var(--sf);
-  padding: 10px 14px;
-  font-size: 13px;
-  color: var(--t2);
-  margin-bottom: 14px;
-}
-
 /* The demo gate on Settings → Members (048). The invite form is withheld until
    the guided demo is finished or skipped; both exits live HERE, at the point of
    blocking, rather than the control simply vanishing with the explanation
@@ -247,47 +345,74 @@ a.od-row:hover {
   flex-wrap: wrap;
 }
 
-/* A member-initiated replay of the guided demo (Overview tab) — join a fresh
-   simulated incident to show a teammate the dual-connection flow, outside the
-   org's one-time automatic first-run seed. */
-.od-demo-prompt {
+/* The guided demo's one-line strip on Home (specs/20261018-ui-overhaul, T051):
+   shown for a first run or a demo in progress only. Replaying lives in the
+   header's "More actions" menu. */
+.od-demo-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: var(--sp-2) var(--sp-3);
+  min-height: 40px;
+  padding: var(--sp-1) var(--sp-3);
+  margin-bottom: var(--sp-4);
   border: 1px solid var(--hair);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--sf);
-  padding: 14px 16px;
-  margin-bottom: 16px;
 }
-.od-demo-prompt-title {
-  font-weight: 700;
-  margin-bottom: 2px;
+.od-demo-strip-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-13);
+  font-weight: 600;
 }
-.od-demo-prompt p {
-  margin: 0;
-  font-size: 13px;
-  max-width: 52ch;
-}
-.od-demo-prompt-error {
-  color: var(--rd);
-  margin-top: 6px !important;
+.od-demo-strip-text {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: var(--fs-13);
 }
 
-/* 2026-09-28 (room copy and declare): the Declare dialog. */
+/* 2026-09-28 (room copy and declare): the Declare dialog.
+   specs/20261018-ui-overhaul (T053): `Field` owns the label rhythm now, so the
+   form only sets the gap between its blocks; the "Add details" button reads as
+   a quiet link under the two fields. */
 .od-declare {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-4);
 }
-.od-declare-lead {
+.od-declare .ds-field + .ds-field {
+  margin-top: 0;
+}
+/* The web app's global `label { margin-top: .5rem }` is still in force; the
+   Field's own rhythm (4px label to control) is the one this form wants. */
+.od-declare .ds-field-label {
   margin: 0;
-  font-size: 12.5px;
 }
-.od-declare-field {
-  display: flex;
-  flex-direction: column;
+.od-declare-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.od-declare-more {
+  align-self: flex-start;
+  margin: 0;
+  padding: var(--sp-1) 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-display);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--t2);
+  cursor: pointer;
+}
+.od-declare-more:hover {
+  color: var(--t1);
+  text-decoration: underline;
+}
+.od-declare-more:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .od-declare .ds-textarea {
   resize: vertical;
@@ -297,14 +422,15 @@ a.od-row:hover {
 .od-declare-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
 }
 
-/* Overview panels: short summaries that each link to the surface they came from. */
+/* Home's three panels: short summaries that each link to the surface they came
+   from. They wrap 3, then 2 and 1, by width; each keeps at least 300px. */
 .od-panels {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 12px;
   margin-top: 16px;
 }
@@ -322,7 +448,14 @@ a.od-row:hover {
   gap: 12px;
   margin-bottom: 8px;
 }
+.od-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
 .od-panel-link {
+  flex: none;
   font-size: 12px;
   color: var(--t3);
 }
@@ -345,6 +478,12 @@ a.od-panel-row:hover .od-panel-row-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.od-row-date {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--t3);
 }
 .od-panel-figures {
   display: flex;

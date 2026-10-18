@@ -10,10 +10,19 @@
 // (`POST /o/:slug/incidents`, now with a body), land on the incident's own
 // `incident.opened` together with who declared it, and the room header shows
 // the name and the severity from the first render.
+//
+// specs/20261018-ui-overhaul (T053, review "Declare incident dialog"): the
+// subtitle is gone (its one useful sentence is an InfoTip beside the title),
+// the two "(optional)" labels are gone (the one required field carries a "*"
+// instead), and the description sits behind an "Add details" button, so the
+// first view is two fields. Expanding is one way: a typed description is never
+// hidden again while it is still going to be sent.
 import React, { useState } from 'react';
 import {
   Button,
+  Field,
   INCIDENT_SEVERITIES,
+  InfoTip,
   Modal,
   SEVERITY_HINT,
   isIncidentSeverity,
@@ -43,7 +52,7 @@ export type DeclareCheck = { ok: true; input: CreateIncidentInput } | { ok: fals
  */
 export function declareInput(form: DeclareForm): DeclareCheck {
   const title = form.title.replace(/\s+/g, ' ').trim();
-  if (!title) return { ok: false, error: 'Give the incident a short name so people know what the room is for.' };
+  if (!title) return { ok: false, error: 'Add a short name.' };
   if (title.length > DECLARE_TITLE_MAX) {
     return { ok: false, error: `Keep the name under ${DECLARE_TITLE_MAX} characters. Put the rest in the description.` };
   }
@@ -70,6 +79,8 @@ export function DeclareIncidentDialog({
   const [title, setTitle] = useState(initial?.title ?? '');
   const [severity, setSeverity] = useState(initial?.severity ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
+  // The description starts folded away unless one was handed in.
+  const [detailsOpen, setDetailsOpen] = useState(Boolean(initial?.description));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const check = declareInput({ title, severity, description });
@@ -99,19 +110,26 @@ export function DeclareIncidentDialog({
   }
 
   return (
-    <Modal title="Declare an incident" onClose={submitting ? () => undefined : onClose} width={520}>
+    <Modal
+      title={
+        <span className="od-declare-title">
+          Declare an incident
+          <InfoTip label="About declaring an incident">
+            You are recorded as the person who declared it.
+          </InfoTip>
+        </span>
+      }
+      label="Declare an incident"
+      onClose={submitting ? () => undefined : onClose}
+      width={520}
+    >
       <form
         className="od-declare"
         data-testid="declare-incident-form"
         onSubmit={(e) => void submit(e)}
         noValidate
       >
-        <p className="ds-muted od-declare-lead">
-          Opens a room for it. You are recorded as the person who declared it, and anyone you share the room
-          with sees the name first.
-        </p>
-        <label className="od-declare-field">
-          <span className="ds-field-label">What is happening?</span>
+        <Field label="What is happening?" required>
           <input
             className="ds-input"
             name="title"
@@ -123,11 +141,8 @@ export function DeclareIncidentDialog({
             disabled={submitting}
             onChange={(e) => setTitle(e.target.value)}
           />
-        </label>
-        <label className="od-declare-field">
-          <span className="ds-field-label">
-            Severity <span className="ds-muted">(optional)</span>
-          </span>
+        </Field>
+        <Field label="Severity">
           <select
             className="ds-select"
             name="severity"
@@ -142,22 +157,31 @@ export function DeclareIncidentDialog({
               </option>
             ))}
           </select>
-        </label>
-        <label className="od-declare-field">
-          <span className="ds-field-label">
-            What you see so far <span className="ds-muted">(optional)</span>
-          </span>
-          <textarea
-            className="ds-textarea"
-            name="description"
-            rows={3}
-            maxLength={DECLARE_DESCRIPTION_MAX}
-            placeholder="e.g. 5xx on /pay since 14:02, started after the 13:55 deploy"
-            value={description}
+        </Field>
+        {detailsOpen ? (
+          <Field label="What you see so far">
+            <textarea
+              className="ds-textarea"
+              name="description"
+              rows={3}
+              maxLength={DECLARE_DESCRIPTION_MAX}
+              placeholder="e.g. 5xx on /pay since 14:02, started after the 13:55 deploy"
+              value={description}
+              disabled={submitting}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </Field>
+        ) : (
+          <button
+            type="button"
+            className="od-declare-more"
+            aria-expanded="false"
             disabled={submitting}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </label>
+            onClick={() => setDetailsOpen(true)}
+          >
+            <span aria-hidden="true">+ </span>Add details
+          </button>
+        )}
         {error && (
           <p className="ds-error" role="alert">
             {error}
