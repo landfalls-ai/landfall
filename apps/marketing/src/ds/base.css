@@ -138,3 +138,10 @@ svg {
 *::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* The brand mark is a dark sprite; lift it on a dark theme. */
+@media (prefers-color-scheme: dark) {
+  .lf-brand img {
+    filter: brightness(1.8);
+  }
+}

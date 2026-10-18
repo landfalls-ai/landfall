@@ -92,6 +92,14 @@ img {
   width: 20px;
   height: 17px;
 }
+:root[data-theme='dark'] .brand img {
+  filter: brightness(1.8);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .brand img {
+    filter: brightness(1.8);
+  }
+}
 .brand .wordmark {
   font-family: var(--font-display);
   font-weight: 700;

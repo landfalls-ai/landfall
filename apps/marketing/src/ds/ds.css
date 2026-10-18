@@ -61,7 +61,7 @@
 }
 .lf-btn--primary {
   background: var(--signal);
-  color: var(--paper);
+  color: var(--on-ac);
   border-color: var(--ink);
 }
 .lf-btn--outline {
@@ -81,15 +81,16 @@
   box-shadow: none;
 }
 /* On a dark ("sea") surface: swap ink/paper so the border+shadow stay legible. */
+/* On a dark band (always near-black, in both themes): white outline and text. */
 .lf-btn--on-dark {
-  border-color: var(--paper);
-  color: var(--paper);
-  box-shadow: none;
+  border-color: var(--on-band);
+  color: var(--on-band);
+  background: transparent;
 }
 .lf-btn--on-dark.lf-btn--primary {
-  background: var(--signal);
-  color: var(--paper);
-  border-color: var(--paper);
+  background: var(--on-band);
+  color: var(--deep-sea);
+  border-color: var(--on-band);
 }
 .lf-btn--on-dark:hover {
   box-shadow: none;

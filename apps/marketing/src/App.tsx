@@ -28,6 +28,7 @@ import {
   PRODUCT_SHOT_CAPTION,
 } from './product-shot';
 import canvasShot from './assets/product/dashboard-canvas.jpg';
+import heroShot from './assets/product/dashboard-hero.jpg';
 import claudeCodeShot from './assets/product/claude-code-console.webp';
 import brainWikiShot from './assets/product/second-brain-wiki.jpg';
 import brainGraphShot from './assets/product/second-brain-graph.jpg';
@@ -406,10 +407,10 @@ export function App(): React.ReactElement {
             <div className="lf-hero-visual">
               <img
                 className="lf-shot"
-                src={canvasShot}
+                src={heroShot}
                 alt="The Landfall war room canvas during an incident: live stat, chart, region map, table, timeline and log widgets built by the room, with the room's chat beside them."
-                width={1600}
-                height={1150}
+                width={1404}
+                height={748}
                 decoding="async"
               />
             </div>

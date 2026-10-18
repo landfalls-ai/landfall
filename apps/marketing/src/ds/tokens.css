@@ -29,6 +29,7 @@
   --foam: #d9d9d9;
   --storm: var(--rd);
   --watch: #ffffff; /* focus ring on the dark bands */
+  --on-band: #ffffff; /* text on the dark bands, in both themes */
   --all-clear: var(--gn);
 
   /* ---- Ink ---- */
