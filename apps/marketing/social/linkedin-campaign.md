@@ -1,12 +1,17 @@
 # LinkedIn campaign: 9 November to 18 December 2026
 
 Six weeks on LinkedIn: twelve posts from the founder's own profile, two document posts (the PDFs
-in `creatives/`), the Company Page's three pre-registered organic posts plus five more, a daily
+in `creatives/`), the Company Page's three pre-registered organic posts plus three more, a daily
 comment program and a direct-message program. Written 2026-10-19 against the sites as deployed that
 day, the voice rules in `x-post-queue.md`, the ad plan in `specs/20261019-site-alignment/plan.md`
 section 4, and the platform research in section 2 below. The X counterpart is `x-campaign.md`.
 `specs/20261006-landing-review/ad-test/check-codes.mjs` checks this file: every landfalls.ai link
 is in the codebook and nothing carries an em or en dash.
+
+Decisions the operator took on 2026-10-19, in force throughout: the founder's profile is the
+primary voice and posts under the founder's own name; no video in this campaign (the cuts in
+`demos/video-playbook/` stay unpublished); and the decision rule in section 10 is fixed as
+written, not a suggestion.
 
 ## 1. Why LinkedIn, and not the others
 
@@ -34,8 +39,9 @@ disagree on links, so each line says what it rests on.
   against the average post; images 1.20x and 1.33x; text 1.07x and 0.78x; video 0.86x and 0.93x;
   articles 0.69x and 0.44x; reshares 0.29x and 0.22x. Personal profiles run about 2 to 3%
   engagement, Company Pages about 1 to 2%. https://expandi.io/blog/linkedin-algorithm/
-  **Rules:** two documents and the rest text or a single image; the founder's profile is the
-  primary voice; the Company Page posts its own copies natively and never reshares.
+  **Rules:** two documents, one image post and the rest text; no video (it is also the weakest
+  format here); the founder's profile is the primary voice; the Company Page posts its own copies
+  natively and never reshares.
 - **External links.** Expandi puts a link in the body at about 60% less reach (no source given);
   a Substack piece says the penalty is gone; LinkedIn says nothing. **Rule:** the link goes in the
   first comment, posted within a minute, with its campaign code. One exception as a look, not a
@@ -59,17 +65,15 @@ disagree on links, so each line says what it rests on.
   Tel Aviv instead, as a look at the American morning.
 - **Hashtags.** None, or three at most. Vendors cap them at three; this campaign uses none.
 
-## 3. Two voices, and the decision only the operator can take
+## 3. Two voices
 
-1. **The founder's profile** is the campaign's primary voice. Every post below is written in the
-   first person. This means posting under the founder's real name, which is a different exposure
-   from the `jhonny@landfalls.ai` contact the sites publish and from the identity rule the public
-   repositories follow. That is the operator's decision, and nothing in this file assumes it either
-   way. If the answer is no, the Company Page runs the full calendar alone, with each post's "I"
-   rewritten as "we", and the expected engagement rate roughly halves (section 2).
+1. **The founder's profile** is the campaign's primary voice, under the founder's own name (the
+   operator's decision, 2026-10-19). Every post in section 5 is written in the first person and
+   goes out from the profile. This is a deliberate exception to the identity rule the public
+   repositories follow; the sites already publish `jhonny@landfalls.ai` as the contact, and L12
+   uses it.
 2. **The Landfall Company Page** posts the three pre-registered org1 posts (`x-post-queue.md`, the
-   dates in the codebook), the two documents a week after the founder, the cleared videos, and the
-   on-call release.
+   dates in the codebook), the two documents a week after the founder, and the on-call release.
 
 Before 9 November: the founder's headline reads "Building Landfall: one war room for live
 incidents, beside the channels you keep", the About section opens with the one-liner verbatim, and
@@ -79,8 +83,7 @@ never runs one."). The Page's website field carries no campaign code.
 ## 4. The calendar
 
 L is a founder post from section 5, P a Company Page post from section 6, D a document from
-`creatives/`, org1 a pre-registered post in `x-post-queue.md`. A video slot says what goes out
-instead if that video's gates are still open (`demos/video-playbook/videos/<id>.md`, "The cut").
+`creatives/`, org1 a pre-registered post in `x-post-queue.md`.
 
 | Week | Date | Voice | Post | Asset | First comment |
 | --- | --- | --- | --- | --- | --- |
@@ -94,16 +97,14 @@ instead if that video's gates are still open (`demos/video-playbook/videos/<id>.
 | 2 | Thu 19 Nov | Page | P1 the problem on eight pages | D2 | codebook `org2-li-pd2` |
 | 3 | Mon 23 Nov | founder | L5 what Landfall does not do | D1 `limits-doc.pdf` | docs.landfalls.ai/limits |
 | 3 | Wed 25 Nov, 16:00 Tel Aviv | founder | L6 will this touch production | none | link in body, codebook `org2-li-l6` |
-| 4 | Mon 30 Nov | founder | L7 the video, or the image | `v01` cut, or `a-img1-1200x1200.png` | codebook `org2-li-l7v` or `org2-li-l7i` |
+| 4 | Mon 30 Nov | founder | L7 the response shatters | `a-img1-1200x1200.png` | codebook `org2-li-l7` |
 | 4 | Tue 1 Dec | Page | P2 what Landfall does not do | D1 | docs.landfalls.ai/limits |
 | 4 | Wed 2 Dec | founder | L8 any update | none | codebook `org2-li-l8` |
-| 4 | Thu 3 Dec | Page | P3 one room, one admitted context, if cleared | `v01` cut | codebook `org2-li-pv01` |
 | 5 | Mon 7 Dec | founder | L9 three commands | `apps/docs/public/images/claude-code/mod-band.png` | docs.landfalls.ai/getting-started |
 | 5 | Wed 9 Dec | founder | L10 the postmortem | none | codebook `org2-li-l10` |
-| 5 | Thu 10 Dec | Page | P4 bring your own agent, if cleared | `v03` cut | codebook `org2-li-pv03` |
 | 6 | Mon 14 Dec | founder | L11 next to your AI SRE | none | codebook `org2-li-l11` |
 | 6 | Wed 16 Dec | founder | L12 the ask | none | codebook `org2-li-l12` |
-| 6 | Thu 17 Dec | Page | P5 on-call shipped | none | docs.landfalls.ai/integrations/native-oncall |
+| 6 | Thu 17 Dec | Page | P3 on-call shipped | none | docs.landfalls.ai/integrations/native-oncall |
 
 No post from 21 December to 3 January. The next calendar starts Monday 4 January 2027.
 
@@ -214,22 +215,11 @@ First comment:
 
 First comment: none.
 
-### L7. The video, or the image (Mon 30 Nov)
+### L7. The response shatters (Mon 30 Nov, image A)
 
-With v01 cleared (its page's gates closed), upload the MP4 natively:
-
-> 51 seconds of a real war room.
->
-> Two responders. One brings Claude Code, the other Codex. One timeline. One finding that waits for the room's vote before the other agent gets it.
->
-> Simulated outage on a sandbox; two accounts driven by our team; prompts typed by a tool. Everything else is the product as it ships. Sound on for the narration, or read the text on screen.
-
-First comment:
-
-> https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l7v&utm_content=video-v01
-
-With v01 still held, post the angle A image instead (`a-img1-1200x1200.png`, approved for the paid
-test):
+The picture is `a-img1-1200x1200.png` from `specs/20261006-landing-review/ad-test/creatives/`,
+approved for the paid test. It is still in the older navy look; whether to re-render it in the
+sites' current look is the operator's call, and the post does not wait on it.
 
 > The response shatters.
 >
@@ -241,7 +231,7 @@ test):
 
 First comment:
 
-> https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l7i&utm_content=image-a
+> https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l7&utm_content=image-a
 
 ### L8. Any update (Wed 2 Dec)
 
@@ -331,7 +321,7 @@ First comment:
 
 ## 6. The Company Page's posts
 
-The org1 posts are in `x-post-queue.md` and keep their body links. The five below are the Page's
+The org1 posts are in `x-post-queue.md` and keep their body links. The three below are the Page's
 own copies, posted natively, never as a reshare of the founder's post.
 
 ### P1. The problem on eight pages (Thu 19 Nov, document D2)
@@ -346,19 +336,7 @@ First comment: `https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_soc
 
 First comment: `https://docs.landfalls.ai/limits`
 
-### P3. One room, one admitted context (Thu 3 Dec, v01, only if cleared)
-
-> 51 seconds of a real war room: two responders, a Claude Code and a Codex session, one timeline, and a finding that waits for the room's vote. Simulated outage on a sandbox; two accounts driven by our team; prompts typed by a tool.
-
-First comment: `https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-pv01&utm_content=video-v01`
-
-### P4. Bring your own agent (Thu 10 Dec, v03, only if cleared)
-
-> Claude Code and Codex join the same war room over MCP, each under its person's name, and read what the room has admitted. 49 seconds. Simulated outage on a sandbox; two accounts driven by our team; prompts typed by a tool.
-
-First comment: `https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-pv03&utm_content=video-v03`
-
-### P5. On-call shipped (Thu 17 Dec)
+### P3. On-call shipped (Thu 17 Dec)
 
 > Shipped: on-call schedules, escalation policies and routing rules inside Landfall. When an alert opens a war room, Landfall pages whoever is on call by Slack message and email. Not a phone pager: keep PagerDuty or Opsgenie if you have them, and their alerts open the room too.
 
@@ -367,9 +345,9 @@ First comment: `https://docs.landfalls.ai/integrations/native-oncall`
 ## 7. The documents
 
 Both are in `apps/marketing/social/creatives/`, built from their HTML sources by
-`tools/build-docs.mjs` (the build fails on an em or en dash, a font that did not load, a page that
-overflows, or a network request). Upload the PDF with the post, give it the title below, and never
-put a link on a page: LinkedIn renders pages as pictures.
+`tools/build-docs.mjs` in the sites' own look (the build fails on an em or en dash, a font that did
+not load, a page that overflows, or a network request). Upload the PDF with the post, give it the
+title below, and never put a link on a page: LinkedIn renders pages as pictures.
 
 - **D1, `limits-doc.pdf`, "What Landfall does and does not do"**, 10 pages: title; changes to your
   systems; what is staged; how a staged item is admitted; chat, voice and video; paging and on-call;
@@ -419,12 +397,12 @@ Fill one row a week, Friday, from LinkedIn analytics (profile and Page) and Post
 - Only landfalls.ai links carry a code; docs links are counted by LinkedIn's own click count,
   because the docs site keeps no referrer. The landing page keeps the referrer host, so visits from
   `linkedin.com` and `lnkd.in` without a code count as LinkedIn.
-- **The decision on 18 December,** to be fixed by the operator before 9 November (the thresholds
-  are the plan author's suggestion): keep two founder posts a week in January if the six weeks
+- **The decision on 18 December,** fixed by the operator on 2026-10-19 and applied mechanically,
+  the way the paid test's rules are: keep two founder posts a week in January if the six weeks
   produced 3 or more qualified conversations or 2 or more meetings with the person who signs.
   Otherwise one founder post a week, and the hour a day goes to direct messages and the two
-  meetups. Drop the Company Page's own posts (keep the documents and videos) if its posts average
-  under a fifth of the founder's impressions.
+  meetups. Drop the Company Page's own posts (keep the documents) if its posts average under a
+  fifth of the founder's impressions. Any deviation is written here, dated, with its reason.
 
 ## 11. Paid on LinkedIn
 
@@ -440,8 +418,8 @@ Every rule in `x-post-queue.md` applies here too: the one-liner verbatim, "codin
 agents cast no vote, "Company second brain" by name, Claude only for the brief, the install line in
 full, suggest only, "incident response" never "incident management", no price or plan or "free",
 no "replaces", no "AI SRE" as a label for Landfall, no em or en dash, codes from the codebook or
-none. In addition: no engagement pods and no "agree?" endings; nobody is tagged who did not take
-part; no customer or prospect is named or quoted; a statistic appears only with its source and date
-in the same post; every video post repeats its disclosure; every `OPERATOR:` line is filled or
-deleted before posting; Hebrew versions, if the founder wants them for the Israeli audience, are the
-founder's own words and keep every rule above.
+none. In addition: no video; no engagement pods and no "agree?" endings; nobody is tagged who did
+not take part; no customer or prospect is named or quoted; a statistic appears only with its source
+and date in the same post; every `OPERATOR:` line is filled or deleted before posting; Hebrew
+versions, if the founder wants them for the Israeli audience, are the founder's own words and keep
+every rule above.

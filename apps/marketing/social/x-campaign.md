@@ -1,13 +1,16 @@
 # X campaign: 9 November to 18 December 2026
 
-Six weeks on X from @landfallsai: the queue's posts in a fixed order, seven new posts, two
-threads, four video posts that wait on their release gates, and a reply program that runs every
-weekday. Written 2026-10-19 against the sites as deployed that day, the voice rules in
-`x-post-queue.md`, the ad plan in `specs/20261019-site-alignment/plan.md` section 4, and the
-platform research in section 2 below. The LinkedIn counterpart is `linkedin-campaign.md`.
-`specs/20261006-landing-review/ad-test/check-codes.mjs` checks this file: every landfalls.ai link
-is in the codebook, every post is 280 characters or fewer with a link counted as 23, and nothing
-carries an em or en dash.
+Six weeks on X from @landfallsai: the queue's posts in a fixed order, four new posts, two threads,
+and a reply program that runs every weekday. Written 2026-10-19 against the sites as deployed that
+day, the voice rules in `x-post-queue.md`, the ad plan in `specs/20261019-site-alignment/plan.md`
+section 4, and the platform research in section 2 below. The LinkedIn counterpart is
+`linkedin-campaign.md`. `specs/20261006-landing-review/ad-test/check-codes.mjs` checks this file:
+every landfalls.ai link is in the codebook, every post is 280 characters or fewer with a link
+counted as 23, and nothing carries an em or en dash.
+
+Decisions the operator took on 2026-10-19, in force throughout: no video in this campaign (the cuts
+in `demos/video-playbook/` stay unpublished, so no post depends on a release gate), and the
+decision rule in section 8 is fixed as written, not a suggestion.
 
 ## 1. What it is for
 
@@ -43,12 +46,13 @@ Checked 2026-10-19. Each line says whether it is measured, a platform statement,
   like (vendor claims; the exact weights are not in the published code).
   https://socialpilot.co/blog/twitter-algorithm **Rule:** answer every reply within the hour, and
   spend more of the week replying to other people than posting.
-- **Length and video.** 280 characters on a standard account; Premium long posts are reported at
-  4,000 characters and Premium+ at 25,000 (third-party guides; the X help page returned 403 to our
-  fetch, so confirm in the composer). Standard video upload: 2 minutes 20 seconds, 512 MB (reported).
-  Every cut in `demos/video-playbook/` is under 60 seconds, so no tier is needed for video.
-  **Rule:** stay under 280 and use a thread for anything longer. Premium is optional: its one use is
-  the edit button (the 13 August post's missing period).
+- **Length.** 280 characters on a standard account; Premium long posts are reported at 4,000
+  characters and Premium+ at 25,000 (third-party guides; the X help page returned 403 to our fetch,
+  so confirm in the composer). **Rule:** stay under 280 and use a thread for anything longer.
+  Premium is optional: its one use is the edit button (the 13 August post's missing period).
+- **Pictures.** An image post gets the same ranking as text and reads better in the feed. The docs
+  pictures are already blurred for publishing, and the three paid-test images are approved.
+  **Rule:** a picture where one exists for the subject, never a decorative one, always with alt text.
 - **Timing.** The audience is United States and Israel. Post at 14:30 UTC on weekdays (09:30 New
   York, 06:30 San Francisco, 16:30 Tel Aviv) and run the reply program in the same window.
 - **Hashtags.** None. They add nothing on X for this audience and read as advertising.
@@ -71,7 +75,6 @@ Checked 2026-10-19. Each line says whether it is measured, a platform statement,
 - **Follow, from the account:** incident.io, Rootly, FireHydrant, PagerDuty, Datadog, Honeycomb,
   Grafana, SRE Weekly, DevOps'ish, Claude (Anthropic), OpenAI Developers, Cursor. Their threads are
   where the reply program finds people.
-- **Clear the video gates** or plan without the videos (section 7).
 - **The start rule.** The paid flight holds this queue until 8 November. If the flight has not
   launched by 26 October, the hold is void: start the whole calendar one week earlier and keep the
   order. The org1 posts keep their own dates in the codebook either way.
@@ -80,8 +83,7 @@ Checked 2026-10-19. Each line says whether it is measured, a platform statement,
 
 Three posts a week, Tuesday to Thursday, plus the Monday pin in week 1 and a Friday in week 6.
 Q means a post from `x-post-queue.md` by its number, N a new post from section 5, T a thread from
-section 6, V a video post from section 7, org1 the three pre-registered organic posts in the queue.
-A video slot says what goes out instead if that video's gates are still open.
+section 6, org1 the three pre-registered organic posts in the queue.
 
 | Week | Date | Post | Asset | Link |
 | --- | --- | --- | --- | --- |
@@ -96,18 +98,19 @@ A video slot says what goes out instead if that video's gates are still open.
 | 3 | Wed 25 Nov | Q1, or Q11 if Q1 went out on the 17th | none | none |
 | 4 | Tue 1 Dec | N2 limits | `creatives/limits-doc-p1.png` | docs |
 | 4 | Wed 2 Dec | Q2 meet Beacon | `apps/docs/public/images/widgets/info-panel.png` | none |
-| 4 | Thu 3 Dec | V01, or Q8 AWS with zero keys | `v01` cut | codebook |
+| 4 | Thu 3 Dec | Q8 AWS with zero keys | `apps/docs/public/images/aws/role-wizard-trust.jpg` | docs |
 | 5 | Tue 8 Dec | T2 how a finding is admitted | none | last post, docs |
 | 5 | Wed 9 Dec | Q6 self-hosted observability | `apps/docs/public/images/grafana/` (pick one) | docs |
 | 5 | Thu 10 Dec | N3 llms.txt | none | docs |
-| 6 | Tue 15 Dec | V03, or Q11 if it has not gone out | `v03` cut | codebook |
+| 6 | Tue 15 Dec | Q11 why now, or Q7 the brief from Claude if Q11 went out on 25 Nov | none | none |
 | 6 | Wed 16 Dec | Q5 the second brain | `apps/docs/public/images/second-brain/wiki-lesson.jpg` | none |
 | 6 | Thu 17 Dec | Q9 the postmortem | none | none |
 | 6 | Fri 18 Dec | N4 on-call shipped | none | docs |
 
-Reserve, in this order, for a slot that frees up or for January: Q7 the brief from Claude, Q10 the
-name, V02, V08. Thursday 26 November is Thanksgiving in the United States, so week 3 posts Monday to
-Wednesday. No post on 24 or 25 December, and the next calendar starts Monday 4 January 2027.
+Reserve, in this order, for a slot that frees up or for January: Q7 the brief from Claude (if it
+has not gone out), Q10 the name. Thursday 26 November is Thanksgiving in the United States, so
+week 3 posts Monday to Wednesday. No post on 24 or 25 December, and the next calendar starts
+Monday 4 January 2027.
 
 Image notes: the docs pictures are already blurred for publishing (`specs/20261006-*` privacy pass).
 A `.webp` docs picture is converted first (`sips -s format png in.webp --out out.png`). Every image
@@ -193,48 +196,7 @@ reply to the one before, and reply to the last one with nothing: the thread is c
 >
 > The whole mechanism: https://docs.landfalls.ai/architecture/shared-context
 
-## 7. The video posts
-
-The cuts are in `demos/video-playbook/` (`cuts/<id>/` for the edit list, the finished MP4s outside
-the repo). Each passed its frame-by-frame QA, and each still waits on the operator for the gates its
-page lists under "The cut": the on-screen handles, the em dashes in product and agent output, and
-the investor-set refresh. **No video goes out before its page's gates are closed.** The disclosure
-the playbook puts on every end card is repeated in the post text, as the playbook asks. Upload the
-MP4 natively, never as a link to a video host.
-
-### V01. One room, one admitted context (Thu 3 Dec)
-
-> One room, one admitted context. 51 seconds of a real war room: two responders, a Claude Code and a Codex session, one timeline, one vote.
->
-> Simulated outage on a sandbox. Two accounts driven by our team; prompts typed by a tool.
->
-> https://landfalls.ai/?utm_source=x&utm_medium=organic_social&utm_campaign=org2-x-v01&utm_content=video-v01
-
-### V03. Bring your own agent (Tue 15 Dec)
-
-> Bring your own agent. 49 seconds: Claude Code and Codex join the same war room over MCP, each under its person's name, and read what the room has admitted.
->
-> Simulated outage on a sandbox. Two accounts driven by our team; prompts typed by a tool.
->
-> https://landfalls.ai/?utm_source=x&utm_medium=organic_social&utm_campaign=org2-x-v03&utm_content=video-v03
-
-### V02. Your agent's finding waits for a vote (reserve)
-
-> Your agent's finding waits for a vote. 51 seconds: a Codex finding lands staged, a person votes, and only then does the other agent get it.
->
-> Simulated outage on a sandbox. Two accounts driven by our team; prompts and votes entered by a tool.
->
-> https://landfalls.ai/?utm_source=x&utm_medium=organic_social&utm_campaign=org2-x-v02&utm_content=video-v02
-
-### V08. Agents suggest, people apply (reserve)
-
-> Agents suggest, people apply. 48 seconds: a fix proposed with its blast radius and undo, applied by a person in their own terminal, recorded in the room.
->
-> Simulated outage on a sandbox. Two accounts driven by our team; prompts typed by a tool.
->
-> https://landfalls.ai/?utm_source=x&utm_medium=organic_social&utm_campaign=org2-x-v08&utm_content=video-v08
-
-## 8. The reply program
+## 7. The reply program
 
 Twenty minutes every weekday at 14:30 UTC, five replies, from @landfallsai. This is where the
 campaign's conversations come from; the posts above are what a profile visit then finds.
@@ -281,7 +243,7 @@ quarantine step, data, the model, "isn't this just an AI SRE"): use the reply sh
 `specs/20261006-landing-review/ad-test/reply-sheet.md`, which the operator fills before the paid
 flight. Its facts table is the limit of what a reply may claim.
 
-## 9. Measurement
+## 8. Measurement
 
 Fill one row a week, Friday, from X analytics and PostHog:
 
@@ -293,22 +255,22 @@ Fill one row a week, Friday, from X analytics and PostHog:
   referrer host only, so `t.co` visits without a code also count as X.
 - Replies are scored blind with the paid test's three labels (engaged, neutral, dismissive) on
   27 November and 18 December, by someone other than the person who replied.
-- **The decision on 18 December,** to be fixed by the operator before 9 November as the paid test's
-  rules were (the thresholds here are the plan author's suggestion, not a benchmark):
-  continue at three posts a week in January if the six weeks produced 10 or more replies or direct
-  messages from people in the target roles that ask or answer a real question, or 2 or more
-  qualified conversations. Otherwise original posts drop to one a week and the reply program
-  continues, with the time moved to LinkedIn and direct outreach. Stop posting altogether if three
-  posts in a row score mostly dismissive and no conversation came from X.
+- **The decision on 18 December,** fixed by the operator on 2026-10-19 and applied mechanically,
+  the way the paid test's rules are: continue at three posts a week in January if the six weeks
+  produced 10 or more replies or direct messages from people in the target roles that ask or
+  answer a real question, or 2 or more qualified conversations. Otherwise original posts drop to
+  one a week and the reply program continues, with the time moved to LinkedIn and direct outreach.
+  Stop posting altogether if three posts in a row score mostly dismissive and no conversation came
+  from X. Any deviation is written here, dated, with its reason.
 
-## 10. Paid on X
+## 9. Paid on X
 
 None in this campaign. X Ads targets by keyword, interest and follower look-alike, never by job
 title, and every benchmark for it is a vendor's. If a post earns five or more replies from people in
 the target roles, a one-off boost of it is worth a look in January, with its own paid code added to
 the codebook first; never a boost of a post that carries an organic code.
 
-## 11. Rules
+## 10. Rules
 
 Every rule in `x-post-queue.md` applies: the one-liner verbatim, "coding agent" before "favorite
 harness", Beacon's posts are not staged and the gate is scoped to what responders' agents share,
@@ -316,5 +278,5 @@ agents cast no vote, "Company second brain" by name, Claude only for the brief, 
 full, suggest only, "incident response" never "incident management", no price or plan or "free", no
 "replaces", no "AI SRE" as a label for Landfall, no em or en dash, under 280 characters, codes from
 the codebook or none. In addition: a statistic appears only with its source and date in the same
-post; every video post repeats its disclosure; a product picture shows roles, never a handle or an
-email; no reply ever quotes a customer or a prospect.
+post; no video; a product picture shows roles, never a handle or an email; no reply ever quotes a
+customer or a prospect.

@@ -7,7 +7,7 @@
 //   - a URL carries a query key other than the five utm_* keys;
 //   - a value breaks the site rule (^[a-z0-9._-]{1,64}$, decision M2) or the stricter
 //     authoring rule (^[a-z0-9][a-z0-9_-]{0,39}$);
-//   - a campaign is not one of the eight paid codes, the six org1 codes, the twenty org2 codes or
+//   - a campaign is not one of the eight paid codes, the six org1 codes, the thirteen org2 codes or
 //     the test code, or its source, medium and content do not match what the codebook says that
 //     code is;
 //   - a paid, org1 or org2 code is missing from the URL lists, or listed twice;
@@ -60,24 +60,17 @@ const ORGANIC = {
 const CAMPAIGN = {
   'org2-x-profile': ['x', 'profile'],
   'org2-x-t1': ['x', 'thread'],
-  'org2-x-v01': ['x', 'video-v01'],
-  'org2-x-v02': ['x', 'video-v02'],
-  'org2-x-v03': ['x', 'video-v03'],
-  'org2-x-v08': ['x', 'video-v08'],
   'org2-li-l1': ['linkedin', 'text'],
   'org2-li-l2': ['linkedin', 'doc-agents'],
   'org2-li-l3': ['linkedin', 'text'],
   'org2-li-l4': ['linkedin', 'text'],
   'org2-li-l6': ['linkedin', 'text'],
-  'org2-li-l7v': ['linkedin', 'video-v01'],
-  'org2-li-l7i': ['linkedin', 'image-a'],
+  'org2-li-l7': ['linkedin', 'image-a'],
   'org2-li-l8': ['linkedin', 'text'],
   'org2-li-l10': ['linkedin', 'text'],
   'org2-li-l11': ['linkedin', 'text'],
   'org2-li-l12': ['linkedin', 'text'],
   'org2-li-pd2': ['linkedin', 'doc-agents'],
-  'org2-li-pv01': ['linkedin', 'video-v01'],
-  'org2-li-pv03': ['linkedin', 'video-v03'],
 };
 
 const errors = [];
