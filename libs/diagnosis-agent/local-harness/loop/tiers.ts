@@ -138,8 +138,10 @@ interface TerminalOutcome {
 }
 
 async function runTerminal(ctx: StepContext, label: string, logPath: string, scenario: string): Promise<TerminalOutcome> {
+  // No --users-file: this tier is about the interruption ledger of alice at the terminal with bob
+  // and carol scripted, and the harness's own collab-alice/bob/carol are exactly those three
+  // (the committed personas.json uses the same addresses). A personas file adds nobody here.
   const args = ['--script=smoke', `--scenario=${scenario}`, '--no-video', '--keep-room', `--org=${ctx.opts.org}`];
-  if (ctx.opts.personas) args.push(`--users-file=${resolve(process.cwd(), ctx.opts.personas)}`);
   const child = await runChild({
     label,
     target: 'terminal-harness',
@@ -276,11 +278,15 @@ export async function runStep(ctx: StepContext, step: Step, iteration: number, i
           checks.push(failCheck('beacon-concluded', 'not waited for: Beacon was never started'));
           row.counts = { ...row.counts, beaconConcluded: 0 };
         } else {
-          const wait = await waitForBeacon(ctx.session, ctx.opts.org, row.incidentId, ctx.opts.beaconTimeoutMs, ctx.log);
+          const wait = await waitForBeacon(ctx.session, ctx.opts.org, row.incidentId, ctx.opts.beaconTimeoutMs, ctx.log, ctx.interrupted);
           checks.push(wait.check);
           row.counts = { ...row.counts, beaconConcluded: wait.concluded ? 1 : 0 };
           row.timings = { ...row.timings, diagnoseToConcludedMs: wait.waitedMs };
         }
+        // The wait can outlive the owner's access token (seen in the 2026-10-19 T1 soak:
+        // an 11-minute wait, then a 401 on the close left the room open for the next
+        // alert to fold into), so the session is checked again before the room is closed.
+        await ctx.session.fresh(ctx.log);
       }
 
       if (step.tier === 't4') {

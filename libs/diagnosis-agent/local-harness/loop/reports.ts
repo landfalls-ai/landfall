@@ -112,6 +112,18 @@ export function partsFromTerminalLedger(doc: unknown): TerminalParts {
   const startedAt = Date.parse(String(ledger['startedAt'] ?? ''));
   const endedAt = Date.parse(String(ledger['endedAt'] ?? ''));
   const sessionMs = Number.isFinite(startedAt) && Number.isFinite(endedAt) ? Math.max(0, endedAt - startedAt) : 0;
+  // The leak scan reads only the rows the session's own agent labelled `claude-code`
+  // (terminal/room.ts roomLeaks), so a session that took turns but never called Landfall
+  // wrote no such row and "no leaks" would hold of nothing. It needs both a turn and a
+  // Landfall call before an empty scan means anything; a match is evidence either way.
+  const landfallCalls = typeof totals.landfallCalls === 'number' ? totals.landfallCalls : 0;
+  const scanned = turns.length > 0 && landfallCalls > 0;
+  const leakShortfall =
+    leaks.length > 0
+      ? `${leaks.length} room event(s) carried the investigator's repository content`
+      : scanned
+        ? null
+        : `the session shared nothing, so nothing was scanned (${turns.length} turn(s), ${landfallCalls} Landfall call(s))`;
 
   const checks: CheckRow[] = [
     {
@@ -123,10 +135,10 @@ export function partsFromTerminalLedger(doc: unknown): TerminalParts {
     },
     {
       id: 'terminal-no-workspace-leak',
-      verdict: leaks.length === 0 ? 'pass' : 'fail',
-      shortfall: leaks.length === 0 ? null : `${leaks.length} room event(s) carried the investigator's repository content`,
+      verdict: leakShortfall === null ? 'pass' : 'fail',
+      shortfall: leakShortfall,
       durationMs: 0,
-      genuineEvidence: true,
+      genuineEvidence: leaks.length > 0 || scanned,
     },
   ];
   if (injections.length > 0) {

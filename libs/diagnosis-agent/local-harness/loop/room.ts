@@ -10,9 +10,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { api } from '../bootstrap';
 import { sessionCachePath } from '../collab/fleet';
 import { readTimeline } from '../collab/incident';
-import type { Investigator } from '../collab/types';
+import type { EndMode, Investigator } from '../collab/types';
 import { changeStatus } from '../terminal/room';
-import type { EndMode } from './options';
 import type { CheckRow } from './summary';
 import { diagnoseOutcome, isBeaconDone, waitForEvent, type LoopEvent } from './timeline';
 
@@ -129,17 +128,20 @@ export async function endRoom(
 
 /** Start Beacon on the room, as the owner. The collab harness's `--scenario` only fires the
  * trigger; it never starts Beacon, so a scenario room does nothing model-side until this runs.
- * 409 means a run is already going, which is fine: the wait that follows covers it. */
+ * 409 is read as a run already going, which is fine: the wait that follows covers it. The route
+ * also 409s for the guided-demo gate, so the response text is kept in the log line and in the
+ * passing check's shortfall, where a false "already going" shows. */
 export async function startDiagnosis(session: OwnerSession, orgSlug: string, incidentId: string, log: (line: string) => void): Promise<CheckRow> {
   const started = Date.now();
   const res = await api(`/o/${orgSlug}/incidents/${incidentId}/diagnose`, { method: 'POST', token: session.token, body: {} });
   const outcome = diagnoseOutcome(res.status);
+  const detail = outcome === 'started' ? '' : (await res.text().catch(() => '')).slice(0, 200);
   if (outcome === 'refused') {
-    const detail = (await res.text()).slice(0, 200);
     return { id: 'beacon-started', verdict: 'fail', shortfall: `POST diagnose answered ${res.status}: ${detail}`, durationMs: Date.now() - started, genuineEvidence: false };
   }
-  log(`beacon: ${outcome === 'started' ? 'started' : 'a run is already going'} (${res.status})`);
-  return { id: 'beacon-started', verdict: 'pass', shortfall: null, durationMs: Date.now() - started, genuineEvidence: true };
+  const alreadyGoing = outcome === 'already-running' ? `${res.status} read as "a run is already going": ${detail}` : null;
+  log(`beacon: ${alreadyGoing ?? `started (${res.status})`}`);
+  return { id: 'beacon-started', verdict: 'pass', shortfall: alreadyGoing, durationMs: Date.now() - started, genuineEvidence: true };
 }
 
 export interface BeaconWait {
@@ -151,16 +153,26 @@ export interface BeaconWait {
 
 /** Let Beacon finish before a model-bearing tier reads timings and closes its room. A room
  * closed under a running investigation measures nothing about Beacon. One timeline read every
- * 10 s, no faster; the one place the loop polls. Reported as the `beacon-concluded` check. */
-export async function waitForBeacon(session: OwnerSession, orgSlug: string, incidentId: string, timeoutMs: number, log: (line: string) => void): Promise<BeaconWait> {
+ * 10 s, no faster; the one place the loop polls. Reported as the `beacon-concluded` check.
+ * `shouldStop` ends the wait early (the runner's Ctrl+C flag), so an interrupt is not ignored
+ * for the rest of the budget; the check then fails with the shortfall `interrupted`. */
+export async function waitForBeacon(
+  session: OwnerSession,
+  orgSlug: string,
+  incidentId: string,
+  timeoutMs: number,
+  log: (line: string) => void,
+  shouldStop?: () => boolean,
+): Promise<BeaconWait> {
   const started = Date.now();
   log(`beacon: waiting up to ${Math.round(timeoutMs / 1000)} s for ${incidentId} to conclude`);
-  const hit = await waitForEvent(() => readEvents(session, orgSlug, incidentId), isBeaconDone, { timeoutMs, intervalMs: 10_000 });
+  const hit = await waitForEvent(() => readEvents(session, orgSlug, incidentId), isBeaconDone, { timeoutMs, intervalMs: 10_000, ...(shouldStop ? { shouldStop } : {}) });
   const durationMs = Date.now() - started;
   if (hit?.type === 'agent.run.concluded') {
     return { check: { id: 'beacon-concluded', verdict: 'pass', shortfall: null, durationMs, genuineEvidence: true }, concluded: true, waitedMs: durationMs };
   }
-  const shortfall = hit ? `Beacon gave up (agent.run.gaveup at seq ${hit.seq ?? '?'})` : `no agent.run.concluded within ${Math.round(timeoutMs / 1000)} s`;
+  const interrupted = !hit && shouldStop?.() === true;
+  const shortfall = interrupted ? 'interrupted' : hit ? `Beacon gave up (agent.run.gaveup at seq ${hit.seq ?? '?'})` : `no agent.run.concluded within ${Math.round(timeoutMs / 1000)} s`;
   return { check: { id: 'beacon-concluded', verdict: 'fail', shortfall, durationMs, genuineEvidence: false }, concluded: false, waitedMs: null };
 }
 

@@ -5,7 +5,6 @@
 // Nothing here touches the network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sessionCachePath } from '../../local-harness/collab/fleet';
 import {
   admitAuditRow,
   admitEventProblems,
@@ -220,11 +219,4 @@ test('postmortemVerdict: admitted findings established, staged ones not', () => 
   assert.match(postmortemVerdict(record, ['findingaaa'], ['findingaaa']).shortfall ?? '', /established although never admitted: findingaaa/);
   assert.match(postmortemVerdict({ establishedFindings: [] }, ['findingaaa'], []).shortfall ?? '', /establishedFindings is empty/);
   assert.equal(postmortemVerdict(null, ['findingaaa'], []).ok, false);
-});
-
-test('sessionCachePath: one file per organization, so two runs against different orgs cannot overwrite each other', () => {
-  const a = sessionCachePath('loop-smoke');
-  const b = sessionCachePath('loop-check');
-  assert.notEqual(a, b);
-  assert.match(a, /\.runs[\\/]collab[\\/]session-loop-smoke\.json$/);
 });

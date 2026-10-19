@@ -107,17 +107,25 @@ export interface WaitOptions {
   /** Injected so a test needs no real clock. */
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Polled between reads and during the wait; when it says true the wait ends with null. The
+   * runner passes its Ctrl+C flag, so an interrupt is honoured within a second and not after
+   * the rest of a ten-minute Beacon budget. */
+  shouldStop?: () => boolean;
 }
+
+/** How often the wait looks at `shouldStop` while it sleeps between two reads. */
+const STOP_SLICE_MS = 500;
 
 /** Read the timeline until `match` finds an event or the budget is spent. Used
  * for one thing only: letting Beacon finish before a model-bearing tier closes
- * its room. Returns the matching event, or null on timeout. A read that throws
- * (a 500 while core-api is busy) is retried, not fatal. */
+ * its room. Returns the matching event, or null on timeout or when `shouldStop`
+ * fires. A read that throws (a 500 while core-api is busy) is retried, not fatal. */
 export async function waitForEvent(read: () => Promise<LoopEvent[]>, match: (e: LoopEvent) => boolean, o: WaitOptions): Promise<LoopEvent | null> {
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = o.now ?? Date.now;
   const deadline = now() + o.timeoutMs;
   for (;;) {
+    if (o.shouldStop?.()) return null;
     try {
       const hit = (await read()).find(match);
       if (hit) return hit;
@@ -125,7 +133,12 @@ export async function waitForEvent(read: () => Promise<LoopEvent[]>, match: (e: 
       /* try again until the deadline */
     }
     if (now() + o.intervalMs > deadline) return null;
-    await sleep(o.intervalMs);
+    if (o.shouldStop) {
+      // Short naps, so the flag is seen within a slice and not after a whole interval.
+      for (let left = o.intervalMs; left > 0 && !o.shouldStop(); left -= STOP_SLICE_MS) await sleep(Math.min(left, STOP_SLICE_MS));
+    } else {
+      await sleep(o.intervalMs);
+    }
   }
 }
 
@@ -134,8 +147,9 @@ export const isBeaconDone = (e: LoopEvent): boolean => e.type === 'agent.run.con
 
 export type DiagnoseOutcome = 'started' | 'already-running' | 'refused';
 
-/** `POST /o/:slug/incidents/:id/diagnose`: 201 or 202 started a run, 409 means one is already going
- * (the wait that follows is then still the right thing to do), anything else was refused. */
+/** `POST /o/:slug/incidents/:id/diagnose`: 201 or 202 started a run, 409 is read as one already going
+ * (the wait that follows is then still the right thing to do), anything else was refused. The route
+ * also answers 409 for the guided-demo gate, so the caller keeps the response text to tell them apart. */
 export function diagnoseOutcome(status: number): DiagnoseOutcome {
   if (status === 201 || status === 202 || status === 200) return 'started';
   if (status === 409) return 'already-running';

@@ -2,6 +2,7 @@
 // stack is touched, and the plan of one iteration. Pure, so a typo in a flag
 // fails in milliseconds with the valid values named, not twenty minutes into a
 // run that quietly ignored it.
+import type { EndMode } from '../collab/types';
 import type { Tier } from './summary';
 
 export const TIERS: readonly Tier[] = ['t0', 't1', 't2', 't4'];
@@ -173,8 +174,6 @@ export function planIteration(o: Pick<LoopOptions, 'tiers' | 'scenarios'>): Step
   }
   return steps;
 }
-
-export type EndMode = 'resolve' | 'archive' | 'keep';
 
 /** How a room ends: resolved on every Nth iteration (the run feeds the postmortem and the second brain),
  * archived on the rest (it does not), and the loop's very last room is left open on request. */

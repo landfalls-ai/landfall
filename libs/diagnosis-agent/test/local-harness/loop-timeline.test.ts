@@ -125,6 +125,41 @@ test('waitForEvent: gives up with null once the budget cannot fit another interv
   assert.ok(clock <= 25_000);
 });
 
+test('waitForEvent: shouldStop ends the wait between reads, long before the budget is spent', async () => {
+  let clock = 0;
+  let stop = false;
+  let reads = 0;
+  const hit = await waitForEvent(
+    async () => {
+      reads += 1;
+      if (reads === 2) stop = true;
+      return [ev(0, 'incident.opened', 0)];
+    },
+    isBeaconDone,
+    { timeoutMs: 600_000, intervalMs: 10_000, now: () => clock, sleep: async (ms) => void (clock += ms), shouldStop: () => stop },
+  );
+  assert.equal(hit, null);
+  assert.equal(reads, 2, 'no third read once the flag is up');
+  assert.equal(clock, 10_000, 'the sleep after the second read was skipped');
+});
+
+test('waitForEvent: an interrupt during the sleep between two reads is seen within a slice, not after the whole interval', async () => {
+  let clock = 0;
+  let naps = 0;
+  const hit = await waitForEvent(async () => [], isBeaconDone, {
+    timeoutMs: 600_000,
+    intervalMs: 10_000,
+    now: () => clock,
+    sleep: async (ms) => {
+      naps += 1;
+      clock += ms;
+    },
+    shouldStop: () => naps >= 3,
+  });
+  assert.equal(hit, null);
+  assert.equal(clock, 1_500, 'three half-second naps, then out');
+});
+
 test('diagnoseOutcome: 201 and 202 start a run, 409 means one is going, anything else was refused', () => {
   assert.equal(diagnoseOutcome(202), 'started');
   assert.equal(diagnoseOutcome(201), 'started');

@@ -21,7 +21,9 @@
 //   --browser               also record the war room in a headless browser
 //   --no-video              keep the cast, skip the mp4
 //   --org=<slug>            organization (default collab-harness)
-//   --users-file=<path>     existing members (remote runs), first is owner
+//   --users-file=<path>     existing members (remote runs), first is owner. The whole file is
+//                           seated and must have alice, bob and carol by name: the scripts
+//                           name them, and a run fails before any room opens when one is missing
 //   --idle-timeout=ms       wait budget for one agent turn (default 240000)
 //   --helper                after the join, start a scripted agent of the SAME
 //                           person in the SAME workspace that calls get_updates
@@ -64,6 +66,9 @@ import { composite, renderCast } from './video';
 import { createWorkspace, WORKSPACE_FINGERPRINTS } from './workspace';
 
 export const RUNS_DIR = join(__dirname, '..', '.runs', 'terminal');
+
+/** The people every script names: alice at the terminal, bob and carol as scripted teammates. */
+const CAST = ['alice', 'bob', 'carol'] as const;
 
 function flag(args: string[], name: string): string | undefined {
   const eq = args.find((a) => a.startsWith(`${name}=`));
@@ -204,7 +209,14 @@ async function main(): Promise<void> {
 
   // People and room. Three members: alice at the terminal, bob and carol as
   // scripted teammates whose agents give the room presence and inject findings.
-  const investigators = await ensureInvestigators({ count: 3, orgSlug, orgName: 'Collab Harness', usersFile, log });
+  // A users file is seated whole and the three are picked by name (pair.ts does the
+  // same): taking its first three entries seated alice, adam and bob from a personas
+  // file and failed on carol only after the room was open.
+  const members = await ensureInvestigators({ count: usersFile ? undefined : 3, orgSlug, orgName: 'Collab Harness', usersFile, log });
+  const seated = new Map(members.map((i) => [i.name, i]));
+  const absent = CAST.filter((who) => !seated.has(who));
+  if (absent.length) throw new Error(`${usersFile ?? 'the fleet'} has no investigator named ${absent.join(', ')}: the ${scriptName} script needs ${CAST.join(', ')} by name`);
+  const investigators = CAST.map((who) => seated.get(who)!);
   await freshenSessions(investigators, orgSlug, log);
   const alice = investigators[0];
   const byName = new Map(investigators.map((i) => [i.name, i]));

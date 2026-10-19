@@ -127,8 +127,9 @@ async function main(): Promise<void> {
   // Fail on the cheap things first: a bad baseline path or a missing tool should not cost an hour.
   const baseline = opts.baseline ? loadBaseline(opts.baseline) : null;
   const steps = planIteration(opts);
-  const userCount = opts.personas ? personaCount(opts.personas) : 3;
-  if (opts.tiers.includes('t2') && userCount < 3) throw new Error(`t2 seats alice at a terminal and bob and carol as scripted agents: ${opts.personas} needs at least 3 users`);
+  // A personas file is read here only to fail early on a malformed one; t2 never
+  // takes it (the terminal tier seats the harness's own alice, bob and carol).
+  if (opts.personas) personaCount(opts.personas);
   await checkCoreApiHealth();
   const bin = resolveLandfallCliBin();
   log(`${loopId}: core-api ${CORE_API_BASE_URL}; landfall ${bin}; org ${opts.org}; tiers ${opts.tiers.join(',')}; ${steps.length} room(s) x ${opts.iterations} iteration(s); directory ${loopDir}`);

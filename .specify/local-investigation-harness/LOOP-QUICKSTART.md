@@ -144,5 +144,11 @@ Both are core-api's, both are about the account, not the product:
 ## Not covered
 
 The loop sees the room, the gate, delivery, Beacon and the terminal ledger. It does not see the
-hosted MCP App canvas, Edge's own panel, real voice media or Buzz. Persona plays (admin as a
-non-owner, a viewer, tenant isolation) are Phase 3 of the plan and are not in the loop yet.
+hosted MCP App canvas, Edge's own panel, real voice media or Buzz.
+
+The persona plays (admin as a non-owner, a viewer, tenant isolation, an API key, the catch-up
+brief, the post-resolve lifecycle) run in t0, t1 and t4 whenever `--personas` names a roster
+with an admin, a viewer or an outsider (`libs/diagnosis-agent/local-harness/personas.json`).
+One of them, `viewer-writes-refused`, is red by design until the product gates viewers
+(landfalls-ai/landfall#2408), and a red check in every round makes the loop FAILING: pass
+`--skip=viewer-writes` to keep a loop's verdict about everything else.

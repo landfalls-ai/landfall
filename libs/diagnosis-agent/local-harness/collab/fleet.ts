@@ -320,6 +320,20 @@ interface Listed {
   role: string;
 }
 
+/** The `sub` of a session JWT, which is the user's id (core-api signs sessions with
+ * `signSession(user.id, ...)`). The payload is only read, never verified: the server issued
+ * the token and this names who it is for. Undefined when the token is not a JWT. */
+export function jwtSubject(token: string): string | undefined {
+  const part = token.split('.')[1];
+  if (!part) return undefined;
+  try {
+    const sub = (JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as { sub?: unknown }).sub;
+    return typeof sub === 'string' && sub !== '' ? sub : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The members listing as `token` sees `orgSlug`; empty when it cannot be read. */
 async function listMembers(token: string, orgSlug: string): Promise<Listed[]> {
   const res = await api(`/o/${orgSlug}/members`, { token });
@@ -420,7 +434,12 @@ export async function ensureFleet(opts: FleetOptions): Promise<Fleet> {
   for (const { spec, inv } of built) {
     const targetOrg = spec.org ?? opts.orgSlug;
     if (!listings.has(targetOrg)) listings.set(targetOrg, await listMembers((spec.org ? inv : built[0].inv).accessToken, targetOrg));
-    const hit = listings.get(targetOrg)!.find((m) => m.displayName === inv.email.split('@')[0]);
+    // By the id in the session token. The listing shows a display name a person has set in
+    // preference to the email's local part, so matching on the local part loses anyone who ever
+    // set one; it stays as the fallback for a token that is not a JWT.
+    const listed = listings.get(targetOrg)!;
+    const sub = jwtSubject(inv.accessToken);
+    const hit = (sub ? listed.find((m) => m.userId === sub) : undefined) ?? listed.find((m) => m.displayName === inv.email.split('@')[0]);
     if (!hit) {
       opts.log(`investigator ${spec.name}: not found in the ${targetOrg} members listing; keeping role ${inv.role}`);
       continue;

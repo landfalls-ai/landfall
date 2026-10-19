@@ -185,7 +185,7 @@ test('deliveriesFromTelemetry: groups by play and publisher; an observer that ne
   assert.deepEqual(deliveriesFromTelemetry(null), []);
 });
 
-function ledgerDoc(over: { turns?: unknown[]; leaks?: unknown[]; injections?: unknown[] } = {}): unknown {
+function ledgerDoc(over: { turns?: unknown[]; leaks?: unknown[]; injections?: unknown[]; landfallCalls?: number } = {}): unknown {
   return {
     gate: {},
     injections: [],
@@ -196,7 +196,7 @@ function ledgerDoc(over: { turns?: unknown[]; leaks?: unknown[]; injections?: un
       endedAt: '2026-10-19T10:02:00.000Z',
       turns: over.turns ?? [{ index: 0 }],
       injections: over.injections ?? [],
-      totals: { prompts: 1, permissionPrompts: 0, stopBlocks: 2, stopBlocksPlumbingOnly: 1, digests: 3, digestsPlumbingOnly: 0, questionsToHuman: 0, landfallCalls: 4, landfallLinesOnScreen: 5, handoffMs: 8000 },
+      totals: { prompts: 1, permissionPrompts: 0, stopBlocks: 2, stopBlocksPlumbingOnly: 1, digests: 3, digestsPlumbingOnly: 0, questionsToHuman: 0, landfallCalls: over.landfallCalls ?? 4, landfallLinesOnScreen: 5, handoffMs: 8000 },
     },
   };
 }
@@ -212,6 +212,22 @@ test('partsFromTerminalLedger: a clean smoke run passes its two derived checks a
   assert.equal(p.timings['handoffMs'], 8000);
   assert.equal(p.counts['stopBlocks'], 2);
   assert.equal(p.counts['landfallLinesOnScreen'], 5);
+});
+
+test('partsFromTerminalLedger: a session that shared nothing has nothing to scan, so "no leaks" is not a pass', () => {
+  const leakCheck = (doc: unknown) => partsFromTerminalLedger(doc).checks.find((c) => c.id === 'terminal-no-workspace-leak')!;
+  const clean = leakCheck(ledgerDoc());
+  assert.deepEqual([clean.verdict, clean.shortfall, clean.genuineEvidence], ['pass', null, true]);
+  for (const silent of [leakCheck(ledgerDoc({ landfallCalls: 0 })), leakCheck(ledgerDoc({ turns: [] }))]) {
+    assert.equal(silent.verdict, 'fail');
+    assert.equal(silent.genuineEvidence, false);
+    assert.match(silent.shortfall ?? '', /the session shared nothing, so nothing was scanned/);
+  }
+  // A match is a finding whatever else the ledger says.
+  const found = leakCheck(ledgerDoc({ landfallCalls: 0, leaks: [{ seq: 9, type: 'agent.finding', matched: ['TTL_MS'] }] }));
+  assert.equal(found.verdict, 'fail');
+  assert.match(found.shortfall ?? '', /1 room event\(s\) carried the investigator's repository content/);
+  assert.equal(found.genuineEvidence, true);
 });
 
 test('partsFromTerminalLedger: no turns, a leak, or an injection that never arrived each fail their own check', () => {

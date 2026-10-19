@@ -11,8 +11,11 @@
 // The default `--users=3` roster (an owner and responders) has no admin, viewer
 // or outsider, so NO persona play runs on it, including the ones that would only
 // need a responder: that run keeps exactly the 19 checks it had before. (Org-wide
-// state a play changes, the direct-admit switch, is restored in a `finally`; do not
-// run two harnesses against one organization at the same time.)
+// state: the direct-admit switch. `admin-switch` restores the value it found in its own
+// `finally`; `ensureAdminAdmitOn` may switch it on for the other plays, so collab/index.ts
+// reads it before the first persona play and puts it back in ITS `finally` when a play
+// changed it. Do not run two harnesses against one organization at the same time: a run
+// with a persona roster takes `.runs/collab/.lock-<org>` and a second one is refused.)
 //
 // WHAT THE PRODUCT DOES, read from source 2026-10-19 (the assertions follow this,
 // not the plan's wishes; `.specify/local-investigation-harness/REPEAT-INCIDENTS-PLAN.md` section 8):
@@ -351,6 +354,32 @@ async function ensureAdminAdmitOn(ctx: CollabContext): Promise<boolean> {
   if (current.adminAdmitEnabled === true) return true;
   ctx.log(`  adminAdmitEnabled is ${String(current.adminAdmitEnabled)}: switching it on for the run`);
   return setAdminAdmitEnabled(ctx.owner, ctx.orgSlug, true);
+}
+
+/** The direct-admit switch as the org has it now; null when it cannot be read. collab/index.ts
+ * reads it before the first persona play, to put it back afterwards. */
+export async function readAdminAdmitSetting(ctx: CollabContext): Promise<boolean | null> {
+  return (await readGovernanceSettings(ctx.owner, ctx.orgSlug)).adminAdmitEnabled;
+}
+
+/** Put the direct-admit switch back to `before` when a play changed it (`ensureAdminAdmitOn`
+ * switches it on for an org that had it off). It never throws: the run's verdict does not
+ * depend on it, so a failure is logged where the person reading the run will see it. An owner
+ * session that went stale during the run is signed in once more. */
+export async function restoreAdminAdmitSetting(ctx: CollabContext, before: boolean | null): Promise<void> {
+  if (before === null) return;
+  try {
+    if ((await readAdminAdmitSetting(ctx)) === before) return;
+    let ok = await setAdminAdmitEnabled(ctx.owner, ctx.orgSlug, before);
+    if (!ok) {
+      const { freshenSessions } = await import('../terminal/room');
+      await freshenSessions([ctx.owner], ctx.orgSlug, ctx.log);
+      ok = await setAdminAdmitEnabled(ctx.owner, ctx.orgSlug, before);
+    }
+    ctx.log(`adminAdmitEnabled put back to ${String(before)}: ${ok ? 'ok' : 'FAILED, the org is left with the switch in the wrong state'}`);
+  } catch (err) {
+    ctx.log(`adminAdmitEnabled could not be put back to ${String(before)}: ${String(err instanceof Error ? err.message : err)}`);
+  }
 }
 
 export interface PersonaPlayResult {
@@ -719,7 +748,6 @@ export async function runHandoffBriefPlay(ctx: CollabContext): Promise<PersonaPl
 
   // The brief as a responder other than the author reads it.
   const reader = who.responders.find((r) => r !== publisher.investigator) ?? publisher.investigator;
-  const stillWaiting = await stillStaged(ctx, stagedFinding.claimSeq);
   let verdict: CatchUpVerdict = catchUpVerdict(null, admittedFinding.marker, stagedFinding.marker);
   let status = 0;
   await poll(
@@ -732,6 +760,9 @@ export async function runHandoffBriefPlay(ctx: CollabContext): Promise<PersonaPl
     Math.min(ctx.observeTimeoutMs, 15_000),
     1_500,
   );
+  // Read after the brief was judged, so "nothing to contrast" is about the brief that was
+  // read and not about a moment before it.
+  const stillWaiting = await stillStaged(ctx, stagedFinding.claimSeq);
   ctx.log(`  catch-up as ${reader.name} -> ${status}; admitted finding in [${verdict.admittedIn.join(', ')}], staged finding in [${verdict.stagedIn.join(', ')}]`);
   const problems: string[] = [];
   if (status !== 200) problems.push(`the catch-up route answered ${status}`);
@@ -748,8 +779,12 @@ export async function runHandoffBriefPlay(ctx: CollabContext): Promise<PersonaPl
 // ---- dedup-folds ------------------------------------------------------------
 
 /** Re-fire the scenario that opened this room while the room is open: alert dedup
- * (#2168) folds it in. Only with `--scenario`, and not run live in the session that
- * wrote it (it fires the trigger again, which starts Beacon on the shared Ollama). */
+ * (#2168) must fold it into this room. The play asserts that the second fire answers
+ * this incident, that no new incident appears and that the room's timeline grows. A
+ * folded fire starts no run: core-api starts Beacon on a trigger only for a newly
+ * opened incident, and only under DIAGNOSIS_AUTOSTART (off by default), so the shared
+ * Ollama is not touched. Only with `--scenario`: a room declared through the API has
+ * no alert to fire again. */
 export async function runDedupFoldsPlay(ctx: CollabContext): Promise<Check[]> {
   const start = Date.now();
   const id = 'second-fire-folds-into-open-room';

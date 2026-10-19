@@ -1,7 +1,9 @@
 # Repeated incident testing with several agents and several people, locally
 
-Written 2026-10-19. Status: plan. Nothing in Phase 1 onward is built yet; Phase 0 runs today
-with what exists.
+Written 2026-10-19. Status: Phases 0 to 5 run the same day (PR landfalls-ai/landfall#2409);
+what each one did and found is in `REPEAT-INCIDENTS-VERIFICATION.md` beside this file. The
+text below is the plan as written before the work, with the facts the work corrected
+(the two core-api caps, the submodule pin) folded in where they sat.
 
 The question this answers: how do we run an incident through Landfall again and again, on this
 machine, with more than one person in the room (each with a real role) and more than one kind
@@ -107,12 +109,12 @@ extended with `role`:
 
 ```json
 [
-  { "name": "alice", "email": "loop-alice@landfall.local", "role": "owner" },
-  { "name": "adam",  "email": "loop-adam@landfall.local",  "role": "admin" },
-  { "name": "bob",   "email": "loop-bob@landfall.local",   "role": "responder" },
-  { "name": "carol", "email": "loop-carol@landfall.local", "role": "responder" },
-  { "name": "vic",   "email": "loop-vic@landfall.local",   "role": "viewer" },
-  { "name": "zed",   "email": "loop-zed@other.local",      "role": "owner", "org": "loop-other" }
+  { "name": "alice", "email": "collab-alice@landfall.local", "role": "owner" },
+  { "name": "adam",  "email": "loop-adam@landfall.local",    "role": "admin" },
+  { "name": "bob",   "email": "collab-bob@landfall.local",   "role": "responder" },
+  { "name": "carol", "email": "collab-carol@landfall.local", "role": "responder" },
+  { "name": "vic",   "email": "loop-vic@landfall.local",     "role": "viewer" },
+  { "name": "zed",   "email": "loop-zed@landfall.local",     "role": "owner", "org": "loop-other" }
 ]
 ```
 

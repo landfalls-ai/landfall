@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseUsersFile, pickUsers, USER_ROLES } from '../../local-harness/collab/fleet';
+import { jwtSubject, parseUsersFile, pickUsers, sessionCachePath, USER_ROLES } from '../../local-harness/collab/fleet';
 import { END_MODES, parseEndMode } from '../../local-harness/collab/types';
 
 const PERSONAS = join(__dirname, '..', '..', 'local-harness', 'personas.json');
@@ -125,4 +125,21 @@ test('parseEndMode: archive unless told otherwise, the fallback only when the fl
   assert.throws(() => parseEndMode('resolved', 'archive'), /--end must be one of resolve, archive, keep, got "resolved"/);
   assert.throws(() => parseEndMode('', 'archive'), /--end must be one of/);
   assert.throws(() => parseEndMode('ARCHIVE', 'archive'), /--end must be one of/);
+});
+
+test('sessionCachePath: one file per organization, so two runs against different orgs cannot overwrite each other', () => {
+  const a = sessionCachePath('loop-smoke');
+  const b = sessionCachePath('loop-check');
+  assert.notEqual(a, b);
+  assert.match(a, /\.runs[\\/]collab[\\/]session-loop-smoke\.json$/);
+});
+
+test('jwtSubject: the user id in a session token\'s payload, whatever the member\'s display name is', () => {
+  const token = (claims: unknown): string => `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`;
+  assert.equal(jwtSubject(token({ sub: 'u-1234', email: 'collab-bob@landfall.local' })), 'u-1234');
+  assert.equal(jwtSubject(token({ email: 'collab-bob@landfall.local' })), undefined, 'no sub');
+  assert.equal(jwtSubject(token({ sub: 42 })), undefined, 'a sub that is not a string');
+  assert.equal(jwtSubject(token({ sub: '' })), undefined);
+  assert.equal(jwtSubject('token-alice'), undefined, 'not a JWT at all');
+  assert.equal(jwtSubject('a.%%%.c'), undefined, 'a payload that is not JSON');
 });

@@ -83,7 +83,7 @@ and, with a users file, against a deployed one.
    | `tenant-isolation` | zed (owner of `loop-other`) | `outsider-sees-nothing` | every read of this room (incidents list, state, timeline, claims, artifacts, catch-up, postmortem, learning, memory summary and entries, postmortems, members) and a chat write are non-2xx and name neither the incident id nor a marker that is verifiably in the room; zed's own org answers 200. The product answers 401 here: a session is pinned to one organization |
    | `api-key` | alice's personal API key | `api-key-reads`, `api-key-appends-chat` | the key (`Authorization: Bearer lf_key_...`, a `member` principal pinned to the org) reads the timeline and appends a chat message that shows on it; it is revoked in a `finally` and the revoked key then answers 401 |
    | `handoff-brief` | a responder reads the catch-up brief | `catch-up-names-admitted` | after one finding is admitted and another left waiting, the brief puts the admitted one under `known` and never presents the waiting one as known (the room audience lists a waiting finding under `pending`, so that is where it may appear) |
-   | `dedup-folds` | alice, only with `--scenario` | `second-fire-folds-into-open-room` | firing the scenario's alert again while the room is open returns the same incident, opens no other, and grows the open room's timeline. It fires the trigger again, which starts Beacon, so it is written and typechecked but not run live while the Ollama is reserved |
+   | `dedup-folds` | alice, only with `--scenario` | `second-fire-folds-into-open-room` | firing the scenario's alert again while the room is open returns the same incident, opens no other, and grows the open room's timeline. A folded fire starts nothing (the trigger autostarts Beacon only under `DIAGNOSIS_AUTOSTART`, off by default, and a folded alert never reaches that branch). Ran and passed inside the loop's t1 validation on 2026-10-19 |
    | `lifecycle` | alice, only with `--end=resolve` | `learning-pass-wrote`, `postmortem-present` | after the resolve, waiting up to `--observe-timeout`: the learning pass wrote a review for this close with lessons or a narrative and none from a finding left waiting; the postmortem's `establishedFindings` hold the findings the plays admitted and none left waiting. The learning pass does not need a model (it falls back to the admitted findings as stated and the log says which it was), so there is no flag, but with a model configured it can use one and a draft can take up to two minutes: raise `--observe-timeout` for that |
 
 6. **Telemetry.** Per agent: tool calls and bytes received, by tool. Per shared item:
@@ -214,8 +214,8 @@ org ends in `429 limit_reached` on `POST /incidents`.
 
 The session cache is one file per organization (`session-<org>.json`), so two harness
 processes against different organizations no longer overwrite each other's tokens. The
-older `session.json` is still read for an org with no file of its own yet, and still
-written (last writer wins) because `loop/room.ts` reads it.
+older `session.json` is still read for an org with no file of its own yet; nothing writes it
+any more (the loop runner reads the per-org file too).
 
 ## Flags
 

@@ -54,18 +54,27 @@
 //                         viewers; skip it to keep a loop green), dedup-folds (only
 //                         with --scenario), and lifecycle (after --end=resolve)
 //
+// A run whose roster has a persona (an admin, a viewer or an outsider) holds
+// `.runs/collab/.lock-<org>` for its whole run: the persona plays switch an org-wide
+// setting, so a second run on the same organization is refused with the holder's pid
+// (a dead holder's lock is reclaimed). Runs on other organizations never wait.
+//
 // Environment: CORE_API_BASE_URL (default http://localhost:3001),
 // MAILHOG_API_URL (default http://localhost:8025), WEB_BASE_URL (for the
 // printed room link), LANDFALL_BIN (pin a CLI binary; else `landfall` on PATH).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkCoreApiHealth, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
-import { acquireLock, releaseLock } from '../lock';
+import { acquireLock, acquirePidLock, orgLockPath, releaseLock, releasePidLock } from '../lock';
 import { allPassed, formatLedger, writeReport, type Check, type Run } from '../report';
 import { changeStatus, freshenSessions } from '../terminal/room';
 import { ensureFleet, RUNS_DIR, spawnAgent, stopAgents } from './fleet';
 import { assertIncidentExists, createIncident, ensureAdmissionGate } from './incident';
 import {
+  hasPersonaRoster,
+  pickPersonas,
+  readAdminAdmitSetting,
+  restoreAdminAdmitSetting,
   runAdminDirectAdmitPlay,
   runAdminSwitchPlay,
   runApiKeyPlay,
@@ -172,6 +181,22 @@ async function main(): Promise<void> {
       (outsiders.length ? `; outside ${orgSlug}: ${outsiders.map((o) => `${o.name} ${o.role} of ${o.org}`).join(', ')}` : ''),
   );
 
+  // One persona run per organization: admin-switch flips the org-wide direct-admit setting for
+  // about 100 ms, so a concurrent run on the same org would get spurious 409s. A default-roster
+  // run touches no org-wide state and takes nothing. Released in the finally and, for a throw
+  // before it, on exit.
+  const personaRun = hasPersonaRoster(pickPersonas({ owner, investigators, outsiders }));
+  const orgLock = personaRun ? orgLockPath(orgSlug) : null;
+  if (orgLock) {
+    acquirePidLock(
+      orgLock,
+      (holder) =>
+        `another collab-harness run is already using organization ${orgSlug} (pid ${holder.pid}, started ${holder.startedAt}): its persona plays switch the org-wide ` +
+        `direct-admit setting, so a second run would get spurious 409s. Wait for it to finish, or if you are sure it is dead, remove ${orgLock}.`,
+    );
+    process.on('exit', () => releasePidLock(orgLock));
+  }
+
   const gate = await ensureAdmissionGate(owner, orgSlug, log);
 
   let incidentId: string;
@@ -246,6 +271,8 @@ async function main(): Promise<void> {
   };
 
   let lifecycleNeeds: { admitted: string[]; staged: string[] } | null = null;
+  // The direct-admit setting as the org had it before the persona plays; they may switch it on.
+  let adminAdmitBefore: boolean | null = null;
   try {
     await play('brief', () => runJoinBriefPlay(ctx));
     await play('note', () => runNoteBroadcastPlay(ctx));
@@ -292,6 +319,7 @@ async function main(): Promise<void> {
         for (const n of r.staged ?? []) stagedNeedles.add(n);
         return r.checks;
       });
+    if (personaRun) adminAdmitBefore = await readAdminAdmitSetting(ctx).catch(() => null);
     await persona('admin-direct-admit', () => runAdminDirectAdmitPlay(ctx));
     await persona('admin-switch', () => runAdminSwitchPlay(ctx));
     await persona('responder-cannot-admit', () => runResponderCannotAdmitPlay(ctx));
@@ -335,6 +363,9 @@ async function main(): Promise<void> {
 
     if (!allPassed(run)) process.exitCode = 1;
 
+    // Before the --keep wait, so a room opened by hand finds the org as the run found it.
+    await restoreAdminAdmitSetting(ctx, adminAdmitBefore);
+
     if (keep) {
       process.stdout.write('\n--keep: the fleet stays joined. Open the war room above, then Ctrl+C here to leave.\n');
       await new Promise<void>((resolve) => {
@@ -364,6 +395,7 @@ async function main(): Promise<void> {
     writeReport(run, RUNS_DIR);
     process.stdout.write(`room: ${run.endedWith}${end !== 'keep' && run.endedWith === 'kept' ? ` (the ${end} was refused, see the log)` : ''}\n`);
     if (scenarioKey) releaseLock();
+    if (orgLock) releasePidLock(orgLock);
   }
 }
 

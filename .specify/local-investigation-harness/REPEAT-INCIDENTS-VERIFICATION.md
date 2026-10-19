@@ -107,15 +107,85 @@ resolution test without `LANDFALL_BIN`).
 
 ## Phase 4: t4 and t2 through the runner
 
-(Filled in.)
+Both in org `collab-harness`, one iteration each, `--resolve-every=1`.
+
+**t4, demo sandbox card `one-bad-value`** (loop `loop-20261019T100219Z`'s sibling, 6 m 08 s):
+21 of 21. `POST /o/:slug/practice/runs` returned the run `preparing`; the runner polled it ready
+(`practice-ready`), ran the collab plays on the sandbox room with `--incident` (every one of
+the 19 passed, `join-brief` included, now that the title comes from the listing), found a Beacon
+run already started by the sandbox and waited: `beacon-concluded` PASSED, the one room of the
+day on which the local model converged (the sandbox scenario is small). `POST .../runs/:id/end`
+returned 204 (`practice-ended`), and the room's last status is `archived`, the sandbox's own
+exit. A first attempt before the title fix was 20 of 21 with only `join-brief` red.
+
+**t2, `terminal-harness --script=smoke` on `cache-stampede`** (loop `loop-20261019T100219Z`,
+55 s): 5 of 5. The child ran a real Claude Code 2.1.303 session in tmux (permissions `auto`,
+CLI 0.10.5), bob and carol joined as scripted agents, Beacon was started by the harness; the
+ledger counts: 2 prompts, 2 Landfall tool calls, 0 permission prompts, 0 Stop-hook blocks, 0
+questions to the human, 1 Landfall line on screen. Checks `terminal-session-ran` and
+`terminal-no-workspace-leak` from the ledger, plus the runner's three. The runner resolved
+the room itself (t2 does not wait for Beacon: its subject is the interruption ledger). A first
+attempt did not start at all because a stray unused import in `loop/room.ts` failed ts-node's
+type check; fixed before this run.
 
 ## Phase 5: soak
 
-(Filled in.)
+**T0, 20 rounds, full persona roster, `--resolve-every=5 --skip=viewer-writes`, org
+`loop-smoke`** (loop `loop-20261019T100246Z`, 10:02 to 10:21): 20 distinct rooms, wall median
+52 s, p95 76 s, no flakes, every check green in every round except one, which failed on 3 of
+the 4 resolved rooms and is a product finding, not a flake: `learning-pass-wrote`, "the review
+quotes a finding nobody admitted" (rounds 5, 10 and 20; round 15 passed because the model did
+not happen to quote the staged statement). Filed as landfalls-ai/landfall#2410 (the learning
+draft's compacted timeline keeps staged, never-admitted claims; only quarantined ones are
+removed). Delivery latencies pooled over the 20 rounds:
+
+| delivery | samples | median | p95 |
+|---|---|---|---|
+| note-broadcast | 80 | 1.6 s | 1.7 s |
+| finding-admin | 80 | 109 ms | 145 ms |
+| finding-corroborate | 80 | 74 ms | 226 ms |
+| artifact-handoff | 80 | 41 ms | 55 ms |
+| admin-direct-admit (owner's agent sees adam's admit) | 20 | 83 ms | 276 ms |
+| reactions-visible-to-agents | 20 | 20 s | 21 s |
+
+Against the Phase 0 baseline (four people, no personas): note-broadcast 1588 to 1600 ms,
+finding-admin 81 to 109 ms, finding-corroborate 50 to 74 ms, artifact-handoff 31 to 41 ms; a
+roster of six with the persona plays costs tens of milliseconds, the T1 soak and the fix
+agent's typechecks were running on the same machine throughout.
+
+**T1, three scenarios, three iterations, `--resolve-every=1 --skip=quiet`, org
+`collab-harness`** (loop `loop-20261019T100959Z`, 10:10 to 11:00): 9 rooms, 9 distinct, verdict
+FLAKY, 0 failures, 2 flakes, both `beacon-concluded`: `db-pool-exhaustion` gave up at the
+25-call guardrail in iteration 1 (FPP) and `cache-stampede` ran past the 660 s wait in iteration
+3 (PPF). Beacon concluded on 7 of 9 rooms, against 0 of 3 in the Phase 0 baseline run on the
+same model: a load effect (three implementation agents were typechecking during the baseline),
+which is the kind of thing the loop is for. Timings over the rooms that concluded:
+
+| scenario | room open to first `agent.step` | to first widget | diagnose to concluded (median, p95) |
+|---|---|---|---|
+| cache-stampede | 52 s | 39 s | 4 m 26 s, 5 m 02 s |
+| cloudfront-5xx | 59 s | 43 s | 5 m 21 s, 6 m 31 s |
+| db-pool-exhaustion | 48 s | 40 s | 2 m 16 s (two rooms: 3 m 51 s and 40 s) |
+
+Staged to admitted on the gated finding: 5.8 s (the corroboration play's own pacing). Every
+collab check passed in every room; `second-fire-folds-into-open-room` passed nine times.
+
+One runner gap surfaced in iteration 3's `cache-stampede` room: the owner's access token
+expired during the 11-minute Beacon wait, the close got a `401 authentication_failed`, and the
+room was left open (`ended unknown`, `harness-completed` red for that reason). The next room
+re-signed in and was fine. Fixed after the soak by refreshing the owner session again after the
+Beacon wait; the leaked room `01a153bf-21d3-7a21-b71e-b69c6662e670` was archived by hand.
 
 ## Product findings to file
 
 - A `viewer` is not restricted anywhere: core-api has no role check beyond OpenFGA's
   admin/member split, and the web only labels the role. A viewer can mint a share link,
   upload an artifact, post chat and change a room's status. The `viewer-writes-refused` check
-  records this and stays red until the product gates viewers.
+  records this and stays red until the product gates viewers. Filed as
+  landfalls-ai/landfall#2408. PR for this work: landfalls-ai/landfall#2409.
+- The learning review can quote a staged, never-admitted finding: `compactTimeline` in
+  `org-learning.service.ts` removes quarantined claims only. Seen on 3 of 4 resolved rooms in
+  the T0 soak. Filed as landfalls-ai/landfall#2410.
+- Local Beacon (`qwen3-coder:30b`) converges on some runs and gives up at the 25-call
+  guardrail on others for the same scenario (baseline: 3 give-ups; T1 soak: concluded in 3 m
+  30 s to 4 m 39 s). Not a product fault; a model-and-load effect the loop makes visible.
