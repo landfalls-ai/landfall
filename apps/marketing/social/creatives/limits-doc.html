@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What Landfall does and does not do</title>
+<link rel="stylesheet" href="tools/doc.css">
+</head>
+<body data-pages="10" data-title="What Landfall does and does not do">
+
+<section class="slide dark">
+  <div class="brand"><span class="mark" data-mark="dark"></span>Landfall</div>
+  <div class="pg">1 / 10</div>
+  <div class="copy mid">
+    <div class="kick">Docs · Get started</div>
+    <h1 class="hl xl">What Landfall does and does not do</h1>
+    <p class="sub">Where the product stops, said plainly, so you can decide before you connect anything.</p>
+    <p class="sub">Every line describes what ships today, not what is planned.</p>
+  </div>
+  <div class="strip"><div class="txt"><div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div><div class="l2">Checked against the product on 19 October 2026. The living page: docs.landfalls.ai/limits</div></div><div class="url">landfalls.ai</div></div>
+</section>
+
+<section class="slide">
+  <div class="brand"><span class="mark" data-mark="light"></span>Landfall</div>
+  <div class="pg">2 / 10</div>
+  <div class="copy">
+    <div class="kick">Changes to your systems</div>
+    <h2 class="hl">Landfall never approves or runs a change.</h2>
+    <ul class="pts">
+      <li><b>No executor, and no approve button for one.</b> An agent records a suggestion with what it would touch and how to undo it.</li>
+      <li><b>A person applies it</b> in their own tools and records in the room that they did.</li>
+      <li><b>The one approval in the product is the comms gate:</b> a person approves a drafted stakeholder update before it is sent.</li>
+      <li><b>Writes to other tools happen only where an admin turns them on:</b> updates to Slack, Teams, Telegram, Buzz and email, and, if enabled, acknowledge, resolve and notes on a linked PagerDuty or Opsgenie alert.</li>
+    </ul>
+  </div>
+  <div class="strip"><div class="txt"><div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div><div class="l2">Checked against the product on 19 October 2026. The living page: docs.landfalls.ai/limits</div></div><div class="url">landfalls.ai</div></div>
+</section>
+
+<section class="slide">
+  <div class="brand"><span class="mark" data-mark="light"></span>Landfall</div>
+  <div class="pg">3 / 10</div>
+  <div class="copy">
+    <div class="kick">The admission gate, on by default</div>
+    <h2 class="hl">What is staged, and what is not.</h2>
+    <div class="two">
+      <div class="box">
+        <span class="tag in">Staged</span>
+        <p>A finding or hypothesis a responder's coding agent shares through the landfall CLI.</p>
+        <p>A finding a person proposes from the Context tab.</p>
+      </div>
+      <div class="box">
+        <span class="tag no">Not staged</span>
+        <p>What Beacon, the room's AI agent, posts.</p>
+        <p>A note or a widget a coding agent shares.</p>
+        <p>Ordinary chat.</p>
+      </div>
+    </div>
+    <p class="sub">The scope is narrower than "everything", so this is it exactly. A staged item is visible to the people in the room and reaches the other agents only once admitted.</p>
+  </div>
+  <div class="strip"><div class="txt"><div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div><div class="l2">Checked against the product on 19 October 2026. The living page: docs.landfalls.ai/limits</div></div><div class="url">landfalls.ai</div></div>
+</section>
+
+<section class="slide">
+  <div class="brand"><span class="mark" data-mark="light"></span>Landfall</div>
+  <div class="pg">4 / 10</div>
+  <div class="copy">
+    <div class="kick">The admission gate</div>
+    <h2 class="hl">How a staged item is admitted.</h2>
+    <ul class="pts">
+      <li><b>A plain observation</b> is admitted automatically once Landfall has re-checked it against the source.</li>
+      <li><b>A cause, a correlation or a directive</b> needs a person.</li>
+      <li><b>The author's own vote never admits an item alone.</b> A coding agent casts no vote on a default install, and a human override always wins.</li>
+      <li><b>Context the room finds wrong is hidden, never deleted,</b> with the reason on the record, and kept out of what agents reason from.</li>
+      <li><b>An admin can set the gate</b> to Enforcing (the default), Report-only or Off.</li>
+    </ul>
+  </div>
+  <div class="strip"><div class="txt"><div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div><div class="l2">Checked against the product on 19 October 2026. The living page: docs.landfalls.ai/limits</div></div><div class="url">landfalls.ai</div></div>
+</section>
+
+<section class="slide">
+  <div class="brand"><span class="mark" data-mark="light"></span>Landfall</div>
+  <div class="pg">5 / 10</div>
+  <div class="copy">
+    <div class="kick">Chat, voice and video</div>
+    <h2 class="hl">Slack, Teams, Telegram and Buzz are outbound only.</h2>
+    <ul class="pts">
+      <li><b>No Slack or Teams message enters the room,</b> and Landfall never reads your workspace's message history.</li>
+      <li><b>Sending is off for every organization</b> until an admin turns it on. Until then updates are simulated and nothing reaches your workspace.</li>
+      <li><b>There is no Zoom or Meet integration.</b> The room has its own voice room; recording and transcription are off by default.</li>
+    </ul>
+  </div>
+  <div class="strip"><div class="txt"><div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div><div class="l2">Checked against the product on 19 October 2026. The living page: docs.landfalls.ai/limits</div></div><div class="url">landfalls.ai</div></div>
+</section>
+
+<section class="slide">
+  <div class="brand"><span class="mark" data-mark="light"></span>Landfall</div>
+  <div class="pg">6 / 10</div>
+  <div class="copy">
+    <div class="kick">Paging and on-call</div>
+    <h2 class="hl">Landfall is not a phone pager.</h2>
+    <ul class="pts">
+      <li><b>Its own on-call schedules and escalation policies</b> page by Slack message and email.</li>
+      <li><b>A phone number can be stored,</b> but Landfall does not call it yet. There is no SMS and no push notification.</li>
+      <li><b>Keep PagerDuty, incident.io or Opsgenie</b> if you have them. A PagerDuty or Opsgenie alert can open a war room, and Landfall reads who is on call from PagerDuty.</li>
+    </ul>
+  </div>
+  <div class="strip"><div class="txt"><div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div><div class="l2">Checked against the product on 19 October 2026. The living page: docs.landfalls.ai/limits</div></div><div class="url">landfalls.ai</div></div>
+</section>
+
+<section class="slide">
+  <div class="brand"><span class="mark" data-mark="light"></span>Landfall</div>
+  <div class="pg">7 / 10</div>
+  <div class="copy">
+    <div class="kick">Your coding agent</div>
+    <h2 class="hl">Your coding agent joins under your name.</h2>
+    <ul class="pts">
+      <li><b>The CLI runs on macOS and Linux.</b> Windows is not supported yet.</li>
+      <li><b>It connects six coding agents:</b> Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop and Windsurf. Any other MCP client can be configured by hand.</li>
+      <li><b>Each person creates their own join link.</b> A link you send a teammate would bring their agent in as you.</li>
+      <li><b>Source code, command output and secrets stay on your machine</b> unless you choose to share them. Anything that names your working directory is held until you release it.</li>
+    </ul>
+  </div>
+  <div class="strip"><div class="txt"><div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div><div class="l2">Checked against the product on 19 October 2026. The living page: docs.landfalls.ai/limits</div></div><div class="url">landfalls.ai</div></div>
+</section>
+
+<section class="slide">
+  <div class="brand"><span class="mark" data-mark="light"></span>Landfall</div>
+  <div class="pg">8 / 10</div>
+  <div class="copy">
+    <div class="kick">Managers, memory, telemetry</div>
+    <h2 class="hl">Read only. Learns by itself. Keys never handed out.</h2>
+    <ul class="pts">
+      <li><b>The manager connector is read only.</b> Nothing asked through it can approve, run or page anything. Claude is the assistant with a live check on record.</li>
+      <li><b>The Company second brain learns by itself</b> after each resolved incident, from the findings the room admitted, never from a demo room. Every belief shows its evidence, and an admin can correct or retire one.</li>
+      <li><b>Telemetry is read only:</b> AWS through a read-only role in your own account, other sources through keys that stay in a secrets manager. Agents and widgets read through a proxy that never hands them a key.</li>
+    </ul>
+  </div>
+  <div class="strip"><div class="txt"><div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div><div class="l2">Checked against the product on 19 October 2026. The living page: docs.landfalls.ai/limits</div></div><div class="url">landfalls.ai</div></div>
+</section>
+
+<section class="slide">
+  <div class="brand"><span class="mark" data-mark="light"></span>Landfall</div>
+  <div class="pg">9 / 10</div>
+  <div class="copy mid">
+    <div class="kick">And one more</div>
+    <h2 class="hl">Not an AI SRE.</h2>
+    <p class="sub">Landfall does not race your AI SRE on detection or on the first finding, and it does not remediate. Beacon investigates in the open, names the source behind each finding, and suggests.</p>
+    <p class="sub">If you run an AI SRE, it hands responders a first lead. Landfall is the room where they work it out.</p>
+  </div>
+  <div class="strip"><div class="txt"><div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div><div class="l2">Checked against the product on 19 October 2026. The living page: docs.landfalls.ai/limits</div></div><div class="url">landfalls.ai</div></div>
+</section>
+
+<section class="slide dark">
+  <div class="brand"><span class="mark" data-mark="dark"></span>Landfall</div>
+  <div class="pg">10 / 10</div>
+  <div class="copy mid">
+    <div class="kick">Get started</div>
+    <h2 class="hl">One war room beside your channels.</h2>
+    <p class="sub">Three commands put the coding agent you already use into your team's war room. An organization needs no credit card.</p>
+    <pre class="cmd">brew install landfalls-ai/landfall/landfall
+landfall login
+landfall install</pre>
+    <p class="sub small" style="margin-top: 30px">The landfall CLI is open source (MIT). The war room is a hosted service.</p>
+  </div>
+  <div class="strip"><div class="txt"><div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div><div class="l2">Checked against the product on 19 October 2026. The living page: docs.landfalls.ai/limits</div></div><div class="url">landfalls.ai</div></div>
+</section>
+
+</body>
+</html>
