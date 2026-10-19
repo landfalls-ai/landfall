@@ -14,15 +14,22 @@ export interface Investigator {
   /** Short handle used in labels and directories: `alice`, `bob`, ... */
   name: string;
   email: string;
-  /** Present for harness-generated users; absent for users supplied by file
-   * whose password is not persisted. */
+  /** Present for harness-generated users and for users whose file entry leaves
+   * the password out (derived locally); absent for users whose file supplied
+   * one, which is never persisted. */
   password?: string;
   accessToken: string;
-  /** `owner` for the first investigator (creates/owns the org); otherwise the
-   * invited role. */
+  /** The role the members listing reports after bootstrap, which can differ
+   * from the one asked for: a role is set only at invite time, so a member an
+   * earlier run created keeps what it was given. */
   role: string;
   /** The user's id, once known (from the members listing). */
   userId?: string;
+  /** Set only for a user who belongs to a SECOND organization (its slug) and
+   * to none of the harness org: its role is that organization's. Such a user
+   * has no agent and is in no play; it is the other tenant's side of an
+   * isolation check. */
+  org?: string;
 }
 
 /** One running `landfall serve` process, joined to the incident as an agent of
@@ -68,15 +75,37 @@ export interface GateStatus {
   switchedOn: boolean;
 }
 
+/** What the harness does with the room once the plays are over. `archive` is
+ * the default because an open room folds the next alert of the same scenario
+ * into itself (alert dedup), so a repeated run would test one room N times;
+ * `resolve` is for a run that should feed the postmortem and the second brain;
+ * `keep` leaves the room as the plays left it. */
+export const END_MODES = ['resolve', 'archive', 'keep'] as const;
+export type EndMode = (typeof END_MODES)[number];
+
+export function parseEndMode(raw: string | undefined, fallback: EndMode): EndMode {
+  if (raw === undefined) return fallback;
+  if ((END_MODES as readonly string[]).includes(raw)) return raw as EndMode;
+  throw new Error(`--end must be one of ${END_MODES.join(', ')}, got "${raw}"`);
+}
+
 export interface CollabContext {
   orgSlug: string;
   incidentId: string;
   incidentTitle: string;
   owner: Investigator;
+  /** Members of the harness org, in file order; each has agents. */
   investigators: Investigator[];
+  /** Owners of a second organization (users-file `org`): never in a play that
+   * walks `investigators`, available to the plays that assert tenant isolation. */
+  outsiders: Investigator[];
   agents: AgentHandle[];
   gate: GateStatus;
   deliveries: DeliveryRecord[];
+  /** The `--scenario` key that opened this room, when one did: the room has an
+   * alert that can be fired again (`dedup-folds`). Absent for a room declared
+   * through the API or joined with `--incident`. */
+  scenarioKey?: string;
   /** Per-play wait budget for an observer to see an item. */
   observeTimeoutMs: number;
   log: (line: string) => void;

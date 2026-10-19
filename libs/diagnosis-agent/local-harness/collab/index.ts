@@ -11,12 +11,21 @@
 // can be opened in the browser and poked by hand.
 //
 // Flags:
-//   --users=N             members in the org (default 3; the starter plan has no member limit)
+//   --users=N             members in the org (default 3; the starter plan has no member limit).
+//                         With --users-file and no --users, every entry of the file is used;
+//                         --users=N takes its first N entries
 //   --agents-per-user=M   agents per member (default 1)
 //   --org=<slug>          organization slug (default collab-harness)
-//   --users-file=<path>   JSON [{email,password,name?}] of EXISTING users — required
-//                         against a remote deployment (invites need MailHog);
-//                         the first entry must own/admin the org
+//   --users-file=<path>   JSON [{email, name?, password?, role?, org?}]. `role` is owner|admin|
+//                         responder|viewer|billing_admin (default responder; the first entry
+//                         must be owner or admin and defaults to owner). `org` is the slug of a
+//                         SECOND organization that user owns: they are not invited into the
+//                         harness org, get no agent, and are handed to the plays as `outsiders`.
+//                         `password` may be left out (a committed file holds no secret): the
+//                         local harness password is derived and the user registered when the
+//                         login fails; give it for users that already exist elsewhere, which is
+//                         required against a remote deployment (invites need MailHog).
+//                         See personas.json for the owner / admin / responders / viewer / outsider set
 //   --incident=<id>       join an existing incident instead of creating one
 //   --title=<text>        title for a created incident
 //   --scenario=<key>      create the incident from a @landfall/simulation scenario
@@ -25,11 +34,25 @@
 //                         (default, the product flow) or the member's session token
 //   --observe-timeout=ms  wait budget per observer per play (default 60000)
 //   --keep                keep the fleet joined after the plays; Ctrl+C to stop
+//   --end=resolve|archive|keep
+//                         what the owner does to the room once the plays (and the --keep wait)
+//                         are over. archive (default) closes it without feeding the postmortem or
+//                         the second brain; resolve closes it and does; keep leaves it open.
+//                         An open room folds the next alert of the same scenario into itself, so
+//                         a repeated run needs one of the first two. Joining an existing room with
+//                         --incident defaults to keep: that room is not the harness's to close
 //   --skip=<a,b>          skip plays by id: brief,note,admin,corroborate,artifact,
 //                         artifact-content,voice,presence,search,reactions,quiet
 //                         (`quiet` is the one play that needs a model behind
 //                         core-api and CHAT_REACTION_ALWAYS_REPLY unset/false —
-//                         see plays.ts; it runs last and can take minutes)
+//                         see plays.ts; it runs last of those and can take minutes),
+//                         then the persona plays (plays-personas.ts), which run when
+//                         the roster has the persona and say why when it does not:
+//                         admin-direct-admit,admin-switch,responder-cannot-admit,
+//                         human-only-events,tenant-isolation,api-key,handoff-brief,
+//                         viewer,viewer-writes (fails today: the product does not gate
+//                         viewers; skip it to keep a loop green), dedup-folds (only
+//                         with --scenario), and lifecycle (after --end=resolve)
 //
 // Environment: CORE_API_BASE_URL (default http://localhost:3001),
 // MAILHOG_API_URL (default http://localhost:8025), WEB_BASE_URL (for the
@@ -39,8 +62,23 @@ import { join } from 'node:path';
 import { checkCoreApiHealth, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
 import { acquireLock, releaseLock } from '../lock';
 import { allPassed, formatLedger, writeReport, type Check, type Run } from '../report';
-import { ensureInvestigators, RUNS_DIR, spawnAgent, stopAgents } from './fleet';
+import { changeStatus, freshenSessions } from '../terminal/room';
+import { ensureFleet, RUNS_DIR, spawnAgent, stopAgents } from './fleet';
 import { assertIncidentExists, createIncident, ensureAdmissionGate } from './incident';
+import {
+  runAdminDirectAdmitPlay,
+  runAdminSwitchPlay,
+  runApiKeyPlay,
+  runDedupFoldsPlay,
+  runHandoffBriefPlay,
+  runHumanOnlyEventsPlay,
+  runLifecyclePlay,
+  runResponderCannotAdmitPlay,
+  runTenantIsolationPlay,
+  runViewerReadsPlay,
+  runViewerWritesPlay,
+  type PersonaPlayResult,
+} from './plays-personas';
 import {
   runArtifactContentPlay,
   runArtifactHandoffPlay,
@@ -54,7 +92,7 @@ import {
   runSearchPlay,
 } from './plays';
 import { buildTelemetry, formatTelemetry } from './telemetry';
-import type { AgentHandle, CollabContext } from './types';
+import { parseEndMode, type AgentHandle, type CollabContext } from './types';
 
 function flag(args: string[], name: string): string | undefined {
   const eq = args.find((a) => a.startsWith(`${name}=`));
@@ -91,11 +129,13 @@ async function isolated(checkId: string, fn: () => Promise<Check[]>): Promise<Ch
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const users = intFlag(args, '--users', 3);
+  const usersFile = flag(args, '--users-file');
+  // A users file is meant to run whole: without --users every entry is used.
+  const users = usersFile && flag(args, '--users') === undefined ? undefined : intFlag(args, '--users', 3);
   const agentsPerUser = intFlag(args, '--agents-per-user', 1);
   const orgSlug = flag(args, '--org') ?? 'collab-harness';
-  const usersFile = flag(args, '--users-file');
   const existingIncident = flag(args, '--incident');
+  const end = parseEndMode(flag(args, '--end'), existingIncident ? 'keep' : 'archive');
   const scenarioKey = flag(args, '--scenario');
   const joinMode = (flag(args, '--join') ?? 'link') as 'link' | 'token';
   if (joinMode !== 'link' && joinMode !== 'token') throw new Error(`--join must be link or token, got "${joinMode}"`);
@@ -125,8 +165,12 @@ async function main(): Promise<void> {
   log(`core-api ${CORE_API_BASE_URL}; landfall binary ${bin}; run ${runId}`);
   if (scenarioKey) acquireLock();
 
-  const investigators = await ensureInvestigators({ count: users, orgSlug, orgName: 'Collab Harness', usersFile, log });
+  const { members: investigators, outsiders } = await ensureFleet({ count: users, orgSlug, orgName: 'Collab Harness', usersFile, log });
   const owner = investigators[0];
+  log(
+    `people: ${investigators.map((i) => `${i.name} ${i.role}`).join(', ')}` +
+      (outsiders.length ? `; outside ${orgSlug}: ${outsiders.map((o) => `${o.name} ${o.role} of ${o.org}`).join(', ')}` : ''),
+  );
 
   const gate = await ensureAdmissionGate(owner, orgSlug, log);
 
@@ -147,7 +191,31 @@ async function main(): Promise<void> {
     log(`created incident ${incidentId} ("${incidentTitle}")`);
   }
   const webBase = (process.env.WEB_BASE_URL ?? 'http://localhost:5173').replace(/\/$/, '');
-  log(`war room: ${webBase}/o/${orgSlug}/incidents/${incidentId}`);
+  // The web app's own deep link; /o/<slug>/incidents/<id> lands on the org overview.
+  const warRoomUrl = `${webBase}/?warroom=1&slug=${orgSlug}&incident=${incidentId}`;
+  log(`war room: ${warRoomUrl}`);
+
+  // The owner closes the room once the run is over, so the next run's alert
+  // opens a fresh one instead of being folded into this one (alert dedup).
+  // `kept` is also what comes back when the close was refused: the room is open.
+  let closedAtSeq: number | null = null;
+  const closeRoom = async (): Promise<NonNullable<Run['endedWith']>> => {
+    if (end === 'keep') return 'kept';
+    const status = end === 'resolve' ? 'resolved' : 'archived';
+    const reason = 'collab-harness run complete';
+    let seq = await changeStatus(owner, orgSlug, incidentId, status, reason, log);
+    if (seq === null) {
+      // A session from the cache can expire while the plays run; sign the owner in again once.
+      await freshenSessions([owner], orgSlug, log);
+      seq = await changeStatus(owner, orgSlug, incidentId, status, reason, log);
+    }
+    if (seq === null) {
+      process.exitCode = 1;
+      return 'kept';
+    }
+    closedAtSeq = seq;
+    return status;
+  };
 
   // The fleet: every investigator mints their own link and their agents join.
   // Joins are sequential on purpose: ticket redemption is event-sourced with
@@ -162,10 +230,11 @@ async function main(): Promise<void> {
     }
   } catch (err) {
     await stopAgents(agents);
+    await closeRoom().catch(() => undefined);
     throw err;
   }
 
-  const ctx: CollabContext = { orgSlug, incidentId, incidentTitle, owner, investigators, agents, gate, deliveries: [], observeTimeoutMs, log };
+  const ctx: CollabContext = { orgSlug, incidentId, incidentTitle, owner, investigators, outsiders, agents, gate, deliveries: [], observeTimeoutMs, log, ...(scenarioKey ? { scenarioKey } : {}) };
   const checks: Check[] = [];
   const play = async (id: string, fn: () => Promise<Check[]>): Promise<void> => {
     if (skip.has(id)) {
@@ -176,17 +245,27 @@ async function main(): Promise<void> {
     checks.push(...(await isolated(id, fn)));
   };
 
+  let lifecycleNeeds: { admitted: string[]; staged: string[] } | null = null;
   try {
     await play('brief', () => runJoinBriefPlay(ctx));
     await play('note', () => runNoteBroadcastPlay(ctx));
     let admittedNeedle = '';
+    // What the plays left admitted and what they left waiting, for `lifecycle`:
+    // after the resolve the record and the learning pass must hold the first and not the second.
+    const admittedNeedles = new Set<string>();
+    const stagedNeedles = new Set<string>();
     await play('admin', async () => {
       const r = await runGatedFindingPlay(ctx, 'admin');
       admittedNeedle = r.needle;
+      if (r.checks.some((c) => c.id === 'finding-admin-admitted' && c.verdict === 'pass')) admittedNeedles.add(r.needle);
       return r.checks;
     });
     if (gate.enforcing) {
-      await play('corroborate', async () => (await runGatedFindingPlay(ctx, 'corroborate')).checks);
+      await play('corroborate', async () => {
+        const r = await runGatedFindingPlay(ctx, 'corroborate');
+        if (r.checks.some((c) => c.id === 'finding-corroborate-admitted' && c.verdict === 'pass')) admittedNeedles.add(r.needle);
+        return r.checks;
+      });
     } else {
       log('=== play corroborate: skipped (admission gate not enforcing)');
     }
@@ -200,6 +279,30 @@ async function main(): Promise<void> {
     // grace and then needs Beacon to answer one mention, so it goes last.
     await play('reactions', () => runReactionsVisiblePlay(ctx));
     await play('quiet', () => runBeaconQuietPlay(ctx));
+
+    // The persona plays (plays-personas.ts): what each role may and may not do to
+    // this room. After the plays above, before the room is closed. A play whose
+    // persona is not in the roster logs why and adds no Check, so the default
+    // three-person run is unchanged. The viewer plays come last of the gated ones:
+    // a viewer's writes are the ones the product is expected to let through today.
+    const persona = (id: string, fn: () => Promise<PersonaPlayResult>): Promise<void> =>
+      play(id, async () => {
+        const r = await fn();
+        for (const n of r.admitted ?? []) admittedNeedles.add(n);
+        for (const n of r.staged ?? []) stagedNeedles.add(n);
+        return r.checks;
+      });
+    await persona('admin-direct-admit', () => runAdminDirectAdmitPlay(ctx));
+    await persona('admin-switch', () => runAdminSwitchPlay(ctx));
+    await persona('responder-cannot-admit', () => runResponderCannotAdmitPlay(ctx));
+    await play('human-only-events', () => runHumanOnlyEventsPlay(ctx));
+    await play('tenant-isolation', () => runTenantIsolationPlay(ctx));
+    await play('api-key', () => runApiKeyPlay(ctx));
+    await persona('handoff-brief', () => runHandoffBriefPlay(ctx));
+    await play('viewer', () => runViewerReadsPlay(ctx));
+    await persona('viewer-writes', () => runViewerWritesPlay(ctx));
+    await play('dedup-folds', () => runDedupFoldsPlay(ctx));
+    lifecycleNeeds = { admitted: [...admittedNeedles], staged: [...stagedNeedles] };
   } finally {
     const run: Run = {
       runId,
@@ -209,7 +312,15 @@ async function main(): Promise<void> {
       startedAt: new Date(Number(runId.slice('collab-'.length))).toISOString(),
       endedAt: new Date().toISOString(),
       checks,
+      participants: [...investigators, ...outsiders].map((inv) => ({
+        name: inv.name,
+        role: inv.role,
+        agents: agents.filter((a) => a.investigator === inv).length,
+        ...(inv.org ? { org: inv.org } : {}),
+      })),
     };
+    // Written before the --keep wait so an interrupted run still leaves its
+    // report; written again below once the room has been closed.
     const reportPath = writeReport(run, RUNS_DIR);
     const telemetry = buildTelemetry(agents, ctx.deliveries);
     const telemetryPath = join(runDir, 'telemetry.json');
@@ -219,7 +330,7 @@ async function main(): Promise<void> {
     process.stdout.write(`\n=== telemetry ===\n${formatTelemetry(telemetry)}\n`);
     process.stdout.write(`\nadmission gate: ${gate.enforcing ? 'enforcing' : `NOT enforcing (mode=${gate.mode}, productEnabled=${gate.productEnabled})`}\n`);
     process.stdout.write(`report: ${reportPath}\ntelemetry: ${telemetryPath}\nlog: ${logPath}\n`);
-    process.stdout.write(`war room: ${webBase}/o/${orgSlug}/incidents/${incidentId}\n`);
+    process.stdout.write(`war room: ${warRoomUrl}\n`);
     for (const a of agents) process.stdout.write(`  ${a.label}: ${a.investigator.email} pid ${a.proc.pid ?? '?'} home ${a.dir}\n`);
 
     if (!allPassed(run)) process.exitCode = 1;
@@ -232,7 +343,26 @@ async function main(): Promise<void> {
         process.once('SIGTERM', stop);
       });
     }
+    // Agents leave first so none of them publishes into a room that is closing.
     await stopAgents(agents);
+    run.endedWith = await closeRoom();
+    // The lifecycle assertions need the room resolved by THIS run (a resolve feeds
+    // the learning pass and the postmortem; an archive does not), so they run here,
+    // after the close, and join the ledger and the exit code.
+    if (!skip.has('lifecycle') && run.endedWith === 'resolved' && lifecycleNeeds) {
+      log('=== play lifecycle');
+      const lifecycle = await isolated('lifecycle', () => runLifecyclePlay(ctx, lifecycleNeeds!, closedAtSeq));
+      checks.push(...lifecycle);
+      if (lifecycle.length) process.stdout.write(`\n=== lifecycle (after resolve) ===\n${formatLedger(lifecycle)}\n`);
+      if (!allPassed(run)) process.exitCode = 1;
+    } else if (!skip.has('lifecycle')) {
+      log(`=== play lifecycle: skipped (${run.endedWith === 'resolved' ? 'the plays did not run to the end' : `the room was ${run.endedWith}, not resolved; use --end=resolve`})`);
+    } else {
+      log('=== play lifecycle: skipped (--skip)');
+    }
+    run.endedAt = new Date().toISOString();
+    writeReport(run, RUNS_DIR);
+    process.stdout.write(`room: ${run.endedWith}${end !== 'keep' && run.endedWith === 'kept' ? ` (the ${end} was refused, see the log)` : ''}\n`);
     if (scenarioKey) releaseLock();
   }
 }

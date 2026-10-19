@@ -33,20 +33,20 @@ export function marker(prefix: string): string {
   return `${prefix}${s}`;
 }
 
-function textOf(e: TimelineEvent): string {
+export function textOf(e: TimelineEvent): string {
   const p = e.payload ?? {};
   return [p['text'], p['statement'], p['filename'], p['description']]
     .filter((v) => typeof v === 'string')
     .join(' ');
 }
 
-interface PollResult<T> {
+export interface PollResult<T> {
   value: T | null;
   polls: number;
   elapsedMs: number;
 }
 
-async function poll<T>(
+export async function poll<T>(
   fn: () => Promise<T | null>,
   timeoutMs: number,
   intervalMs = 1_500,
@@ -65,7 +65,7 @@ async function poll<T>(
 
 /** What this agent's `read_timeline` currently shows — the admission-filtered
  * projection for THIS agent's human. */
-async function agentTimeline(agent: AgentHandle): Promise<TimelineEvent[]> {
+export async function agentTimeline(agent: AgentHandle): Promise<TimelineEvent[]> {
   const raw = await agent.proc.call('read_timeline', {});
   // The CLI piggybacks attention lines ("⚠ vote requested: …") onto every tool
   // result, read_timeline included, so the JSON array is not always the whole
@@ -96,7 +96,7 @@ async function agentUpdatesCarry(agent: AgentHandle, needle: string): Promise<st
   return text.includes(needle) ? text : null;
 }
 
-interface ObserveOptions {
+export interface ObserveOptions {
   play: string;
   publisher: AgentHandle;
   publishedAt: number;
@@ -109,7 +109,7 @@ interface ObserveOptions {
 
 /** Every observer polls until it sees the item or the budget runs out; each
  * outcome becomes a DeliveryRecord. Returns the observers that never saw it. */
-async function observe(
+export async function observe(
   ctx: CollabContext,
   opts: ObserveOptions,
 ): Promise<{ missed: AgentHandle[]; seq?: number }> {
@@ -232,7 +232,7 @@ export async function runNoteBroadcastPlay(ctx: CollabContext): Promise<Check[]>
 
 // ---- plays 3 + 4: a gated finding, held, then unlocked ----------------------
 
-async function waitForRawRow(
+export async function waitForRawRow(
   ctx: CollabContext,
   needle: string,
 ): Promise<PollResult<TimelineEvent>> {
@@ -246,7 +246,7 @@ async function waitForRawRow(
   );
 }
 
-async function waitForClaimCiting(
+export async function waitForClaimCiting(
   ctx: CollabContext,
   sourceSeq: number,
 ): Promise<PollResult<number>> {
@@ -263,7 +263,7 @@ async function waitForClaimCiting(
   );
 }
 
-async function waitForAdmitted(ctx: CollabContext, claimSeq: number): Promise<PollResult<true>> {
+export async function waitForAdmitted(ctx: CollabContext, claimSeq: number): Promise<PollResult<true>> {
   return poll(
     async () => {
       const claims = await readClaims(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);

@@ -26,6 +26,12 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/** True if `holderPid` is the process named by LANDFALL_HARNESS_LOCK_PARENT and is still alive. */
+function isHeldByParent(holderPid: number): boolean {
+  const parent = Number(process.env.LANDFALL_HARNESS_LOCK_PARENT);
+  return Number.isInteger(parent) && parent > 0 && parent === holderPid && isAlive(parent);
+}
+
 /**
  * Acquire the lock or throw with a clear, specific reason (FR-001). A stale lock (its
  * owning PID is no longer alive) is transparently reclaimed rather than blocking forever
@@ -41,6 +47,11 @@ export function acquireLock(): void {
     } catch {
       existing = null; // an unreadable/corrupt lock file is treated as stale, not fatal
     }
+    // The incident loop (loop/index.ts) holds this lock for its whole run and starts
+    // child harnesses that would otherwise refuse it. It names itself in
+    // LANDFALL_HARNESS_LOCK_PARENT; a child whose parent really holds the lock runs under
+    // it. releaseLock() already leaves a lock the child does not own, so nothing else changes.
+    if (existing && isHeldByParent(existing.pid)) return;
     if (existing && isAlive(existing.pid)) {
       throw new Error(
         `another local-harness invocation is already running (pid ${existing.pid}, started ${existing.startedAt}) — ` +

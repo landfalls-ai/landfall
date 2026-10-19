@@ -11,7 +11,9 @@
 //
 //   --scenario=<key>        simulation scenario for the room (default cache-stampede)
 //   --incident=<id>         join an existing room instead
-//   --script=busy|idle|smoke  the typist's choreography (default busy)
+//   --script=busy|idle|hold|smoke  the typist's choreography (default busy); hold asks the
+//                           agent to share something that names the repository, which the
+//                           daemon must hold until the person allows it
 //   --permissions=auto|default|skip   Claude Code permission mode (default auto)
 //   --agent=claude          the agent host (only Claude Code today)
 //   --model=<alias>         passed to the agent as --model
@@ -30,9 +32,14 @@
 //   --no-daemon             LANDFALL_DAEMON=0 for the agent's serve: the per-process
 //                           fallback, for a before/after against the daemon
 //   --mod=<dir>             load a Claude Code mod for the session (--plugin-dir),
-//                           e.g. external/landfall-cli/plugins/claude-code
+//                           e.g. external/landfall-cli/plugins/claude-code at the pinned
+//                           tag (v0.10.0 at the current pin); an older tag has an earlier
+//                           version of that plugin, so take the path from a v0.10.x checkout
+//                           or an installed v0.10.x CLI
 //   --snap-ms=N             background pane snapshot interval (default 5000); the
 //                           passive-channel timings are only as fine as this
+//   --keep-room             leave the scenario room open at the end of the run; by default
+//                           it is resolved, so the next run is not folded into it by alert dedup
 //
 // Environment: CORE_API_BASE_URL (default http://localhost:3001), WEB_BASE_URL
 // (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN. A LANDFALL_BIN

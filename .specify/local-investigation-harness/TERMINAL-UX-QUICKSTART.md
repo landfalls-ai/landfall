@@ -87,6 +87,9 @@ the same lock the other harnesses use, because Beacon shares the one local model
 | `--helper` | | after the join, a scripted agent of the same person in the same workspace calls `get_updates` every 5 s: the stand-in for a helper the person's agent spawned, sharing their room daemon (CLI v0.8.0+) |
 | `--kill-daemon-at=N` | | run `landfall daemon stop` right before script step N (0-based) to measure a restart |
 | `--no-daemon` | | `LANDFALL_DAEMON=0` for the agent's serve: the per-process fallback, for a before/after against the daemon |
+| `--keep-room` | | leave the scenario room open at the end of the run. By default the room is resolved, so the next run is not folded into it by alert dedup |
+| `--mod=<dir>` | | load a Claude Code mod for the session (`--plugin-dir`). The example is `external/landfall-cli/plugins/claude-code` at the CLI submodule's pinned tag (v0.10.0 at the current pin). An older tag has an earlier version of that plugin at the same path, so take the path from a v0.10.x checkout or an installed v0.10.x CLI |
+| `--snap-ms=N` | 5000 | background pane snapshot interval; the passive-channel timings are only as fine as this |
 
 Environment: `CORE_API_BASE_URL`, `WEB_BASE_URL`, `LANDFALL_BIN`, `CLAUDE_BIN`.
 

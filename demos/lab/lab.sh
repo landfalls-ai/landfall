@@ -10,9 +10,9 @@
 #   lab.sh incident [schema|config|connlimit|both]
 #                             the whole demo in one command: break the shop, wait for the Grafana alert to open the room
 #                             (about 3 minutes), scope it to the lab, add both agents, start Beacon, print the room link
-#   lab.sh break schema|config|both
+#   lab.sh break schema|config|connlimit|both
 #   lab.sh alert [title]      open a room in Landfall scoped to the lab, add the cluster and the database, start Beacon
-#   lab.sh fix schema|config|both
+#   lab.sh fix schema|config|connlimit|both
 #   lab.sh reset              the shop back to its starting point
 #   lab.sh archive <id>       archive a rehearsal room (archived rooms teach the second brain nothing)
 #   lab.sh invite <name>      a guest's 4-hour kubeconfig and read-only MySQL login, in ~/.landfall-lab/

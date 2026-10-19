@@ -31,6 +31,12 @@
         "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/terminal/index.ts"
       }
     },
+    "incident-loop": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/loop/index.ts"
+      }
+    },
     "terminal-harness-probe": {
       "executor": "nx:run-commands",
       "options": {
