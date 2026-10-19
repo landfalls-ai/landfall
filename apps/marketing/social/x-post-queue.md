@@ -68,6 +68,13 @@ Voice rules (match the sites; rewritten 2026-10-06 after the landing review):
 Paid flight: hold this queue from 19 Oct to 8 Nov 2026, so nothing organic blurs
 the paid read. The queue resumes on 9 Nov with the three org1 posts at the bottom.
 
+From 9 Nov the schedule for this queue is `x-campaign.md` (six weeks: these posts
+in a fixed order, seven new posts, two threads, the video posts and a daily reply
+program), and `linkedin-campaign.md` is its LinkedIn counterpart, with the two
+document PDFs in `creatives/`. Both follow the voice rules above, and
+`specs/20261006-landing-review/ad-test/check-codes.mjs` checks them together with
+this file (codes, dashes, and the 280-character limit on every X post).
+
 Known blemish on the account: the Aug 13 post reads "AI didn't fix
 incident-response fragmentation it multiplied it" (missing period before "it").
 X doesn't allow edits on this account tier; it's low-reach, leave it rather than

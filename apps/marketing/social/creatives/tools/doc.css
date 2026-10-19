@@ -1,0 +1,89 @@
+/* doc.css: the sites' own look (libs/warroom-ui/src/ds/tokens.css, the monochrome editorial system the UI
+   overhaul of 2026-10-18 gave the product, the landing page and the docs) laid out as LinkedIn document pages:
+   1080x1350 (4:5), one <section class="slide"> per page. White pages carry the content; the first and last
+   page are the dark band the landing page uses for its sea sections. Fonts are the app's (Ploni Esh for
+   display, Ploni ML for body, the system mono), embedded by build-docs.mjs, which also fails the build on an
+   em or en dash, a missing font, a page that overflows, or a network request. */
+:root {
+  --bg: #ffffff; --sf2: #fafafa; --wl: #fafafa;
+  --hair: rgba(0, 0, 0, 0.08); --bd: #e4e4e4;
+  --t1: #141414; --t2: #5a5a5a; --t3: #737373;
+  --ac2: #141414; --on-ac: #ffffff;
+  --rd: #c0271e; --gn: #2e7d46; --warn: #8a5700;
+  --nudim: rgba(0, 0, 0, 0.05);
+  --radius: 12px;
+  --font-display: 'Ploni Esh', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Ploni ML', 'Ploni Esh', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+  --pad: 72px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; font-family: var(--font-body); color: var(--t1); -webkit-font-smoothing: antialiased; }
+body { background: var(--bg); width: 1080px; }
+@page { size: 1080px 1350px; margin: 0; }
+
+.slide { position: relative; width: 1080px; height: 1350px; overflow: hidden; page-break-after: always; break-after: page;
+  background: var(--bg); color: var(--t1); }
+.slide:last-child { page-break-after: auto; break-after: auto; }
+/* The dark band: the landing page's sea sections (#141414, white text). */
+.slide.dark { --bg: #141414; --sf2: #1c1c1c; --wl: rgba(255, 255, 255, 0.07);
+  --hair: rgba(255, 255, 255, 0.14); --bd: rgba(255, 255, 255, 0.2);
+  --t1: #ffffff; --t2: rgba(255, 255, 255, 0.85); --t3: rgba(255, 255, 255, 0.62);
+  --ac2: #ffffff; --on-ac: #141414; --nudim: rgba(255, 255, 255, 0.08); }
+
+/* Brand row and page number. */
+.brand { position: absolute; left: var(--pad); top: 64px; display: flex; align-items: center; gap: 14px;
+  font: 600 28px/1 var(--font-display); letter-spacing: .01em; color: var(--t1); }
+.brand .mark { display: block; width: 36px; height: 30px; }
+.brand .mark svg { display: block; width: 36px; height: 30px; }
+.pg { position: absolute; right: var(--pad); top: 70px; font: 500 16px/1 var(--mono); letter-spacing: .04em; color: var(--t3); }
+
+/* Copy block: from under the brand row down to the strip. */
+.copy { position: absolute; left: var(--pad); right: var(--pad); top: 190px; }
+.copy.mid { top: 330px; }
+.kick { margin: 0 0 26px; font: 600 20px/1.2 var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--t3); }
+.hl { margin: 0 0 34px; font: 700 78px/1.08 var(--font-display); letter-spacing: -.01em; color: var(--t1); text-wrap: balance; }
+.hl.xl { font-size: 96px; line-height: 1.04; }
+.sub { margin: 0; font: 400 34px/1.45 var(--font-body); color: var(--t2); text-wrap: pretty; }
+.sub + .sub { margin-top: 24px; }
+.sub.small { font-size: 28px; }
+
+/* Points: hairline-separated rows, the way the sites list things. */
+ul.pts { list-style: none; margin: 0; padding: 0; }
+ul.pts li { padding: 22px 0; border-top: 1px solid var(--hair); font-size: 32px; line-height: 1.4; color: var(--t2); text-wrap: pretty; }
+ul.pts li:first-child { border-top: none; padding-top: 0; }
+ul.pts li:last-child { padding-bottom: 0; }
+ul.pts li b { color: var(--t1); font-weight: 600; }
+ul.pts.plain li { color: var(--t1); font-size: 36px; }
+
+/* A stat. */
+.stat { margin: 6px 0 36px; }
+.stat .n { font: 800 170px/1 var(--font-display); letter-spacing: -.02em; color: var(--t1); }
+.stat .l { margin-top: 14px; font-size: 34px; line-height: 1.4; color: var(--t2); text-wrap: pretty; }
+.stat .src { margin-top: 12px; font-size: 22px; line-height: 1.4; color: var(--t3); }
+
+/* Two cards side by side. */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 0 0 34px; }
+.box { background: var(--bg); border: 1px solid var(--bd); border-radius: var(--radius); padding: 28px 30px; }
+.box .tag { margin-bottom: 18px; }
+.box p { margin: 0 0 14px; font-size: 28px; line-height: 1.4; color: var(--t1); text-wrap: pretty; }
+.box p:last-child { margin-bottom: 0; }
+
+/* Chips. */
+.tag { display: inline-block; font: 600 16px/1 var(--font-body); letter-spacing: .06em; text-transform: uppercase;
+  padding: 10px 13px; border-radius: 999px; border: 1px solid transparent; }
+.tag.in { background: var(--ac2); color: var(--on-ac); }
+.tag.no { background: var(--nudim); color: var(--t2); border-color: var(--bd); }
+
+/* The install block: the sites' well. */
+.cmd { margin: 34px 0 0; padding: 26px 30px; font: 500 30px/1.6 var(--mono); color: var(--t1);
+  background: var(--wl); border: 1px solid var(--bd); border-radius: var(--radius); white-space: pre; }
+
+/* The strip, identical on every page of a document. */
+.strip { position: absolute; left: var(--pad); right: var(--pad); bottom: 64px; display: flex; align-items: center; gap: 28px;
+  border-top: 1px solid var(--hair); padding-top: 26px; }
+.strip .txt { flex: 1; }
+.strip .l1 { font-weight: 600; font-size: 23px; line-height: 1.3; color: var(--t1); text-wrap: pretty; }
+.strip .l2 { margin-top: 6px; font-size: 18px; line-height: 1.3; color: var(--t3); }
+.strip .url { flex: none; font: 600 24px/1 var(--font-display); color: var(--on-ac); background: var(--ac2);
+  padding: 17px 24px; border-radius: var(--radius); }

@@ -21,6 +21,11 @@ on a code that is not in this book.
   r/networking). The LinkedIn segment is `il` (Israel).
 - Angles: `a` channels scatter, `b` teammates' agents work in private, `c` a pasted hypothesis
   reads as fact.
+- Campaign 2, the six organic weeks from 9 November to 18 December 2026
+  (`apps/marketing/social/x-campaign.md` and `linkedin-campaign.md`): `utm_campaign=org2-{x|li}-{post}`,
+  `utm_medium=organic_social`, and `utm_content` names the asset (`text`, `thread`, `profile`,
+  `doc-agents`, `doc-limits`, `image-a`, `video-v01`, `video-v02`, `video-v03`, `video-v08`). Never
+  counted as paid, and never counted in the org1 read.
 
 ### Who counts as paid
 
@@ -99,6 +104,58 @@ https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign
 
 Other posts in the X queue link to docs.landfalls.ai with no code. They are counted by referring
 host only, never in any paid or org1 metric.
+
+## Organic codes, campaign 2 (20), 9 November to 18 December 2026
+
+The six-week X and LinkedIn campaigns in `apps/marketing/social/`. Each code is one post or one
+profile field; the post text, the date and the asset are in the campaign file. A docs.landfalls.ai
+link carries no code and is counted by the platform's own click count only.
+
+| Code | Where | Post | Asset |
+| --- | --- | --- | --- |
+| `org2-x-profile` | X, the profile's link field | section 3 | `profile` |
+| `org2-x-t1` | X | T1, last post of the thread | `thread` |
+| `org2-x-v01` | X | V01 | `video-v01` |
+| `org2-x-v02` | X | V02 (reserve) | `video-v02` |
+| `org2-x-v03` | X | V03 | `video-v03` |
+| `org2-x-v08` | X | V08 (reserve) | `video-v08` |
+| `org2-li-l1` | LinkedIn, founder, first comment | L1 | `text` |
+| `org2-li-l2` | LinkedIn, founder, first comment | L2 | `doc-agents` |
+| `org2-li-l3` | LinkedIn, founder, first comment | L3 | `text` |
+| `org2-li-l4` | LinkedIn, founder, first comment | L4 | `text` |
+| `org2-li-l6` | LinkedIn, founder, in the body | L6 | `text` |
+| `org2-li-l7v` | LinkedIn, founder, first comment | L7 with the video | `video-v01` |
+| `org2-li-l7i` | LinkedIn, founder, first comment | L7 with the image | `image-a` |
+| `org2-li-l8` | LinkedIn, founder, first comment | L8 | `text` |
+| `org2-li-l10` | LinkedIn, founder, first comment | L10 | `text` |
+| `org2-li-l11` | LinkedIn, founder, first comment | L11 | `text` |
+| `org2-li-l12` | LinkedIn, founder, first comment | L12 | `text` |
+| `org2-li-pd2` | LinkedIn Company Page, first comment | P1 | `doc-agents` |
+| `org2-li-pv01` | LinkedIn Company Page, first comment | P3 | `video-v01` |
+| `org2-li-pv03` | LinkedIn Company Page, first comment | P4 | `video-v03` |
+
+```
+https://landfalls.ai/?utm_source=x&utm_medium=organic_social&utm_campaign=org2-x-profile&utm_content=profile
+https://landfalls.ai/?utm_source=x&utm_medium=organic_social&utm_campaign=org2-x-t1&utm_content=thread
+https://landfalls.ai/?utm_source=x&utm_medium=organic_social&utm_campaign=org2-x-v01&utm_content=video-v01
+https://landfalls.ai/?utm_source=x&utm_medium=organic_social&utm_campaign=org2-x-v02&utm_content=video-v02
+https://landfalls.ai/?utm_source=x&utm_medium=organic_social&utm_campaign=org2-x-v03&utm_content=video-v03
+https://landfalls.ai/?utm_source=x&utm_medium=organic_social&utm_campaign=org2-x-v08&utm_content=video-v08
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l1&utm_content=text
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l2&utm_content=doc-agents
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l3&utm_content=text
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l4&utm_content=text
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l6&utm_content=text
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l7v&utm_content=video-v01
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l7i&utm_content=image-a
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l8&utm_content=text
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l10&utm_content=text
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l11&utm_content=text
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-l12&utm_content=text
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-pd2&utm_content=doc-agents
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-pv01&utm_content=video-v01
+https://landfalls.ai/?utm_source=linkedin&utm_medium=organic_social&utm_campaign=org2-li-pv03&utm_content=video-v03
+```
 
 ## The test code, 13 October only
 
