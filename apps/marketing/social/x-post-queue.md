@@ -13,9 +13,9 @@ Voice rules (match the sites; rewritten 2026-10-06 after the landing review):
 
 - The product is **Landfall**; a per-incident workspace is a **war room**.
 - The canonical one-liner, verbatim (`apps/marketing/src/config.ts` `ONE_LINER`):
-  "Incidents fragment across Slack, Teams, Zoom, DMs and every responder's favorite
-  harness. Landfall is the one war room where the whole crew works from the same
-  live context."
+  "Incidents fragment across Slack, Teams, Zoom, DMs and every responder's own
+  coding agent. Landfall is the one war room where the whole crew works from the
+  same live context."
 - Beacon is "Beacon, the room's AI agent" (never "diagnosis agent", never
   "investigator agent"). Landfall is complementary to an AI SRE; never describe
   Landfall as one. Write the AI SRE line as a condition ("If you run an AI SRE, it
@@ -48,8 +48,11 @@ Voice rules (match the sites; rewritten 2026-10-06 after the landing review):
 - Suggest only: Landfall never runs a change. Agents suggest a fix with blast radius
   and undo; a person applies it in their own tools.
 - "Incident response", never "incident management".
-- Channels before harnesses. Say "favorite harness" for the responder's own tool and
-  "AI agents" for the room crew. Never "AI-native", "agentic", "autonomous",
+- Channels before agents. The responder's own tool is their "coding agent" on first
+  mention (named where there is room: Claude Code, Codex, Cursor), and "favorite
+  harness" is Landfall's own term for it, used after the plain one, never cold
+  (2026-10-19, `specs/20261019-site-alignment/plan.md` D1). "AI agents" is the room
+  crew. Never "AI-native", "agentic", "autonomous",
   "replaces", "specialists" or "runbook". Name Slack, Teams and Zoom only as where
   the incident scatters; Landfall does not bridge them in. Approved updates go out
   to Slack or Teams once an admin turns sending on, and a person approves each one.
@@ -76,7 +79,7 @@ delete-and-repost.
 
 ### 0. What Landfall is (positioning reset, post first)
 
-> Incidents fragment across Slack, Teams, Zoom, DMs and every responder's favorite harness. Landfall is the one war room where the whole crew works from the same live context.
+> Incidents fragment across Slack, Teams, Zoom, DMs and every responder's own coding agent. Landfall is the one war room where the whole crew works from the same live context.
 >
 > If you run an AI SRE, it hands responders a first lead. Landfall is where they work it out.
 

@@ -37,16 +37,24 @@ export const X_URL = 'https://x.com/landfallsai';
  *   - apps/marketing/social/x-post-queue.md, the voice guardrail
  *   - apps/web/index.html, the meta, Open Graph and Twitter descriptions
  *
- * Channels first, then the responder's favorite harness, then the room. Say
+ * Channels first, then the responder's own coding agent, then the room. Say
  * "incident response", never "incident management": every other surface says
  * response.
  *
  * 2026-10-06: the second sentence used to say every finding lands "vetted".
  * Only what a responder's harness shares is staged for the room; Beacon's own
  * findings are not, so the sentence now names the shared context instead of
- * claiming a gate it cannot keep for every finding (landing review D1). */
+ * claiming a gate it cannot keep for every finding (landing review D1).
+ *
+ * 2026-10-19: "favorite harness" became "own coding agent" in this sentence
+ * and in every other place a stranger reads cold (the h1, share cards, the
+ * docs index). The audience's own vendors say "coding agent" (Anthropic,
+ * Cursor, Stack Overflow, JetBrains), no competitor says "harness", and every
+ * engineer already reads "harness" as "test harness". "Favorite harness" stays
+ * Landfall's own term, introduced right after the plain one
+ * (specs/20261019-site-alignment/plan.md, D1). */
 export const ONE_LINER =
-  "Incidents fragment across Slack, Teams, Zoom, DMs and every responder's favorite harness. Landfall is the one war room where the whole crew works from the same live context.";
+  "Incidents fragment across Slack, Teams, Zoom, DMs and every responder's own coding agent. Landfall is the one war room where the whole crew works from the same live context.";
 
 /** Direct contact: the operator's own address (also the domain's Google Workspace mailbox,
  * see deploy/aws/envs/shared's MX/SPF records). Shown as visible text under the

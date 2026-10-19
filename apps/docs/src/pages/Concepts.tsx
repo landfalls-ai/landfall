@@ -205,9 +205,11 @@ export function ConceptsDoc(): React.ReactElement {
             all-clear.
           </li>
           <li>
-            <strong>Favorite harness, coding agent.</strong> The same thing. Your favorite harness is
-            the coding agent you already use (Claude Code, Codex, Cursor and others). The docs say
-            &ldquo;coding agent&rdquo; for the software and &ldquo;favorite harness&rdquo; for yours.
+            <strong>Coding agent, favorite harness.</strong> The same thing: the coding agent you
+            already use (Claude Code, Codex, Cursor and others). The docs say &ldquo;coding
+            agent&rdquo; first, because that is what its makers call it, and &ldquo;favorite
+            harness&rdquo; for yours, Landfall&apos;s own word, after it. The CLI&apos;s own
+            prompts say harness.
           </li>
           <li>
             <strong>AI agents.</strong> The room crew: Beacon plus every connected harness.

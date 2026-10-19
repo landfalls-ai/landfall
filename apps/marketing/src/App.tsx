@@ -84,7 +84,7 @@ const STAGES = [
   {
     n: '02',
     title: 'Converge',
-    body: "Responders open the link, and each one's harness joins. What a harness finds is staged until the room admits it. Beacon narrates what the telemetry shows and charts it.",
+    body: "Responders open the link, and each one's coding agent joins. What it finds is staged until the room admits it. Beacon narrates what the telemetry shows and charts it.",
   },
   {
     n: '03',
@@ -102,7 +102,7 @@ const VETTING_STEPS = [
   {
     n: '01',
     title: 'Report',
-    body: 'A person, or a harness through the landfall CLI, logs a finding. A person can flag one that looks wrong.',
+    body: 'A person, or a coding agent through the landfall CLI, logs a finding. A person can flag one that looks wrong.',
   },
   {
     n: '02',
@@ -157,7 +157,7 @@ const FEATURES = [
   },
   {
     title: 'Live war room',
-    body: 'One thread for people, Beacon and every harness, with mentions, replies, reactions and search.',
+    body: 'One thread for people, Beacon and every coding agent, with mentions, replies, reactions and search.',
   },
   {
     title: 'Generative canvas',
@@ -292,7 +292,7 @@ export function App(): React.ReactElement {
         <div className="lf-container lf-nav-row">
           <Brand surface="light" size={20} />
           <nav className="lf-nav-links" aria-label="Main">
-            <a href="#byoa">Your harness</a>
+            <a href="#byoa">Your agent</a>
             <a href="#vetting">Shared context</a>
             <a href="#voyage">How it works</a>
             <a href={docsHref(DOCS_URL)} onClick={() => onCtaClick('nav_docs')}>
@@ -333,7 +333,7 @@ export function App(): React.ReactElement {
             <h4>On this page</h4>
             <nav aria-label="On this page">
               <a href="#byoa" onClick={() => setMenuOpen(false)}>
-                Your harness
+                Your agent
               </a>
               <a href="#vetting" onClick={() => setMenuOpen(false)}>
                 Shared context
@@ -393,11 +393,12 @@ export function App(): React.ReactElement {
           <div className="lf-container lf-hero-grid">
             <div>
               <div className="lf-eyebrow">For on-call, SRE, NOC and SOC teams</div>
-              <h1 className="lf-h1">Five channels. Five harnesses. Zero shared context.</h1>
+              <h1 className="lf-h1">Five channels. Five coding agents. Zero shared context.</h1>
               <p className="lf-lead">
-                The shared context layer for live incidents. Each responder&apos;s favorite harness,
-                the coding agent they already use, joins one war room. The findings it shares are
-                staged until the room admits them.
+                The shared context layer for live incidents. Each responder&apos;s own coding agent
+                (Claude Code, Codex, Cursor) joins one war room, under their name. A finding it
+                shares is staged until the room admits it. Landfall suggests fixes and never runs
+                one.
               </p>
               <div className="lf-hero-cta">
                 <LinkButton
@@ -441,8 +442,8 @@ export function App(): React.ReactElement {
             <h2 className="lf-h2">AI didn&apos;t fix fragmentation. It multiplied it.</h2>
             <p className="lf-intro">
               Incident response used to fragment across people. Now it fragments across{' '}
-              <em>their agents</em> too. Each harness investigates in its own private context, and
-              what it learns reaches the others as a pasted dump, a screenshot or a DM.
+              <em>their agents</em> too. Each coding agent investigates in its own private context,
+              and what it learns reaches the others as a pasted dump, a screenshot or a DM.
             </p>
 
             <div className="lf-grid lf-grid-4">
@@ -486,12 +487,12 @@ export function App(): React.ReactElement {
               <div className="lf-eyebrow lf-eyebrow--onDark">Bring your own agent</div>
               <h2 className="lf-h2 lf-h2--onDark">Your agent joins the crew.</h2>
               <p className="lf-lead lf-lead--onDark">
-                The open-source <span className="lf-data">landfall</span> CLI wires your favorite
-                harness (Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf) into the
-                war room over MCP, the open protocol coding agents use to connect to tools. The
-                findings it shares are staged until the room admits them, and it reads the
-                room&apos;s shared context. Source code and secrets stay on your machine unless you
-                choose to share them.
+                The open-source <span className="lf-data">landfall</span> CLI wires the coding
+                agent you already use (Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop,
+                Windsurf) into the war room over MCP, the open protocol these agents use to reach
+                tools. Landfall calls it your favorite harness. A finding it shares is staged until
+                the room admits it, and it reads the room&apos;s shared context. Source code and
+                secrets stay on your machine unless you choose to share them.
               </p>
               <p className="lf-lead lf-lead--onDark">
                 Beacon is the AI agent in every war room. It reads the telemetry you connected and
@@ -546,7 +547,7 @@ export function App(): React.ReactElement {
               <div
                 className="lf-transcript-group"
                 role="group"
-                aria-label="Example: two harnesses in one room"
+                aria-label="Example: two coding agents in one room"
               >
                 <span className="lf-transcript-label">Example</span>
                 <div className="lf-transcript">
@@ -576,12 +577,12 @@ export function App(): React.ReactElement {
           <div className="lf-container">
             <div className="lf-eyebrow">Shared context</div>
             <h2 className="lf-h2 lf-h2--wide">
-              One harness&apos;s guess never becomes everyone&apos;s truth.
+              One agent&apos;s guess never becomes everyone&apos;s truth.
             </h2>
             <p className="lf-intro">
-              Findings from people, Beacon and every harness land in one shared context. A finding
-              or hypothesis a harness shares is staged, and no other agent reasons from it until it
-              is admitted. How sure an agent sounds is shown, never counted.
+              Findings from people, Beacon and every coding agent land in one shared context. A
+              finding or hypothesis a coding agent shares is staged, and no other agent reasons
+              from it until it is admitted. How sure an agent sounds is shown, never counted.
             </p>
             <div className="lf-grid lf-grid-3">
               {VETTING_STEPS.map((v) => (
@@ -630,7 +631,7 @@ export function App(): React.ReactElement {
             <p className="lf-intro">
               The canvas builds itself from what the room finds. The Landfall mod puts the same room
               next to your prompt in Claude Code and in the Claude desktop app, so you do not leave
-              your harness to follow it.
+              your terminal to follow it.
             </p>
             <figure className="lf-figure lf-figure--shot lf-figure--wide">
               <img
@@ -850,15 +851,20 @@ export function App(): React.ReactElement {
                 <p className="lf-split-body">
                   39% of professional developers use Claude Code at work, up from 18% in January
                   (JetBrains, August 2026). More responders arrive with their own agent, and each
-                  one investigates alone. If you run an AI SRE, Landfall is complementary to it: the
-                  room where people resolve what comes next.
+                  one investigates alone. And 63% rarely or never let an agent run unsupervised
+                  (Stack Overflow, April 2026 pulse survey), which is how Landfall is built: it
+                  suggests and never runs a change. If you run an AI SRE, Landfall is complementary
+                  to it: the room where people resolve what comes next.
                 </p>
               </div>
               <div>
                 <div className="lf-eyebrow lf-eyebrow--onSky">Next to what you run</div>
                 <p className="lf-split-body">
-                  Landfall is not a pager. It runs alongside PagerDuty, incident.io or Opsgenie, so
-                  keep yours. A PagerDuty or Opsgenie alert can open the room.
+                  Landfall is not an AI SRE and not a phone pager. Keep PagerDuty, incident.io or
+                  Opsgenie, and let their alerts open the room, or run on-call inside Landfall, which
+                  pages by Slack and email. No Slack or Teams message enters the room, and there is
+                  no Zoom or Meet integration: the room sits beside your channels, and approved
+                  updates go out to them.
                 </p>
               </div>
             </div>

@@ -28,6 +28,16 @@ export interface DocPage {
     | 'Reference'
     | 'Legal';
   /**
+   * An optional label grouping pages inside a long section. The sidebar
+   * prints it whenever it changes between consecutive pages, so the
+   * Integrations catalog (28 pages) reads by purpose: cloud and telemetry,
+   * paging, chat, and so on, the way Sentry's and Stripe's docs group theirs
+   * (specs/20261019-site-alignment/plan.md, D6). Pages of one group must sit
+   * together in this array; the array order is the sidebar order and the
+   * prev/next order, as everywhere else.
+   */
+  group?: string;
+  /**
    * The browser-tab / search-result <title>, set per route by head.ts.
    * Derived from the page's own <h1>, with the site name as a suffix so
    * results still read as Landfall's when the h1 alone is generic.
@@ -50,7 +60,7 @@ export const PAGES: DocPage[] = [
     title: 'Landfall Docs: one shared context for every incident',
     description:
       // The canonical one-liner, verbatim (apps/marketing/src/config.ts ONE_LINER lists this copy).
-      "Incidents fragment across Slack, Teams, Zoom, DMs and every responder's favorite harness. Landfall is the one war room where the whole crew works from the same live context.",
+      "Incidents fragment across Slack, Teams, Zoom, DMs and every responder's own coding agent. Landfall is the one war room where the whole crew works from the same live context.",
   },
   {
     path: '/concepts',
@@ -58,7 +68,17 @@ export const PAGES: DocPage[] = [
     section: 'Get started',
     title: 'How a war room works: one room, many responders, one shared context · Landfall Docs',
     description:
-      'The fragmented incident (Slack, Teams, Zoom, DMs, private harness sessions), the war room and its timeline, who is in it (people, favorite harnesses, Beacon and the Company second brain), the admission gate, suggest-only remediation, and the Canvas, Context, Comms and Postmortem tabs.',
+      'The fragmented incident (Slack, Teams, Zoom, DMs, private coding-agent sessions), the war room and its timeline, who is in it (people, each responder’s coding agent, Beacon and the Company second brain), the admission gate, suggest-only remediation, and the Canvas, Context, Comms and Postmortem tabs.',
+  },
+  {
+    // specs/20261019-site-alignment (D6): the limits page, so an evaluator reads where the
+    // product stops before connecting anything. Every line on it is checked against the code.
+    path: '/limits',
+    label: 'What Landfall does and does not do',
+    section: 'Get started',
+    title: 'What Landfall does and does not do · Landfall Docs',
+    description:
+      'Where Landfall stops, stated plainly: it never runs a change, what is staged and what is not, Slack and Teams are outbound only, no Zoom or Meet, not a phone pager, the CLI on macOS and Linux, a read-only manager connector, and reads-only access to your telemetry.',
   },
   {
     path: '/getting-started',
@@ -66,7 +86,7 @@ export const PAGES: DocPage[] = [
     section: 'Get started',
     title: 'Quickstart: from install to a live war room · Landfall Docs',
     description:
-      'Three commands and about five minutes to turn your favorite harness (the coding agent you already use: Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf) into a live investigator in your team’s shared war room.',
+      'Three commands to turn the coding agent you already use (Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf) into a live investigator in your team’s shared war room.',
   },
   {
     path: '/claude-code',
@@ -90,7 +110,7 @@ export const PAGES: DocPage[] = [
     section: 'Get started',
     title: 'Landfall Edge for macOS · Landfall Docs',
     description:
-      'Install the Landfall Edge macOS app from its DMG, attach your favorite harness (the coding agent you already use), sign in to your organization, and use the dashboard to see every incident and postmortem without a browser.',
+      'Install the Landfall Edge macOS app from its DMG, attach the coding agent you already use (your favorite harness), sign in to your organization, and use the dashboard to see every incident and postmortem without a browser.',
   },
   {
     path: '/administration',
@@ -140,10 +160,14 @@ export const PAGES: DocPage[] = [
     description:
       'Push the Landfall Edge macOS companion app to responder laptops through Jamf, Kandji, Intune or Munki with no per-machine setup, and remove it just as cleanly.',
   },
+  // The Integrations catalog, grouped by what each page is for (the `group` label). Pages of a
+  // group sit together; the order here is the sidebar's and prev/next's. Regrouped 2026-10-19
+  // (specs/20261019-site-alignment, D6); no URL changed.
   {
     path: '/integrations/aws',
     label: 'AWS',
     section: 'Integrations',
+    group: 'Cloud and telemetry',
     title: 'Connecting AWS to Landfall · Landfall Docs',
     description:
       'Let Beacon, the room’s AI agent, read your CloudWatch metrics and logs through a read-only IAM role that Landfall’s wizard writes the policies for. No long-lived key leaves your account, and deleting the role ends Landfall’s access.',
@@ -152,6 +176,7 @@ export const PAGES: DocPage[] = [
     path: '/integrations/azure',
     label: 'Azure',
     section: 'Integrations',
+    group: 'Cloud and telemetry',
     title: 'Connecting Azure to Landfall · Landfall Docs',
     description:
       'Let Beacon, the room’s AI agent, read Azure Monitor metrics and Log Analytics logs through one app registration (service principal) you create and scope yourself.',
@@ -160,127 +185,39 @@ export const PAGES: DocPage[] = [
     path: '/integrations/gcp',
     label: 'Google Cloud',
     section: 'Integrations',
+    group: 'Cloud and telemetry',
     title: 'Connecting Google Cloud to Landfall · Landfall Docs',
     description:
       'Let Beacon, the room’s AI agent, read Cloud Monitoring metrics and Cloud Logging entries for one Google Cloud project through a service account key you create and scope yourself.',
   },
   {
-    path: '/integrations/coralogix',
-    label: 'Coralogix',
-    section: 'Integrations',
-    title: 'Connecting Coralogix to Landfall · Landfall Docs',
-    description:
-      'Connect Coralogix with one Team API key so Beacon, the room’s AI agent, can query your logs during an investigation.',
-  },
-  {
     path: '/integrations/datadog',
     label: 'Datadog',
     section: 'Integrations',
+    group: 'Cloud and telemetry',
     title: 'Connecting Datadog to Landfall · Landfall Docs',
     description:
       'Connect Datadog with an API key and an application key so Beacon, the room’s AI agent, can query your metrics and logs during an investigation.',
   },
   {
-    path: '/integrations/pagerduty',
-    label: 'PagerDuty',
+    path: '/integrations/coralogix',
+    label: 'Coralogix',
     section: 'Integrations',
-    title: 'Connecting PagerDuty to Landfall · Landfall Docs',
+    group: 'Cloud and telemetry',
+    title: 'Connecting Coralogix to Landfall · Landfall Docs',
     description:
-      'Connect PagerDuty with a read-only REST API token so the war room knows who is on call and, once you name an escalation policy, who comes next.',
+      'Connect Coralogix with one Team API key so Beacon, the room’s AI agent, can query your logs during an investigation.',
   },
   {
-    // specs/20261017-130858-native-oncall: schedules and escalation policies built in Landfall.
-    path: '/integrations/native-oncall',
-    label: 'Native on-call',
+    // 20260822-124217-grafana (FR-005). Fourth and final feature in the self-hosted observability
+    // sequence, reaching not just Grafana itself but every datasource it already has configured.
+    path: '/integrations/grafana',
+    label: 'Grafana',
     section: 'Integrations',
-    title: 'Native on-call: schedules and escalation policies · Landfall Docs',
+    group: 'Cloud and telemetry',
+    title: 'Connecting Grafana to Landfall · Landfall Docs',
     description:
-      'Build on-call schedules with layers, restrictions and overrides, and escalation policies with steps and repeats, inside Landfall, then switch your organization to answer from them.',
-  },
-  {
-    // specs/20261017-120818-jira-follow-ups (constitution v1.2.0 DoD item 1): follow-ups to Jira tickets.
-    path: '/integrations/jira',
-    label: 'Jira',
-    section: 'Integrations',
-    title: 'Connecting Jira to Landfall · Landfall Docs',
-    description:
-      'Connect Jira with an API token so a person can turn an incident follow-up into a Jira ticket with one click, and the room can see how that ticket is going. Status flows from Jira to Landfall only.',
-  },
-  {
-    path: '/integrations/opsgenie',
-    label: 'Opsgenie',
-    section: 'Integrations',
-    title: 'Connecting Opsgenie to Landfall · Landfall Docs',
-    description:
-      'Save an Opsgenie API key (GenieKey) for Test connection and for optional writes that acknowledge or close a linked alert from the room, each approved by a person. Landfall reads no alerts or schedules from Opsgenie.',
-  },
-  {
-    // 20260905-104436-buzz-acp-integration (FR-022): the Buzz setup guide. Three independent
-    // directions on one page (agent in Buzz, Edge attach, channel updates); triggering has its
-    // own page under Triggering integrations, per the one-page-per-integration directive.
-    path: '/integrations/buzz',
-    label: 'Buzz',
-    section: 'Integrations',
-    title: 'Connecting Buzz to Landfall · Landfall Docs',
-    description:
-      'Put a Landfall investigator in a Buzz channel from the persona pack or through Landfall Edge, and post incident updates and a canvas summary into one Buzz channel with an identity Landfall generates and keeps.',
-  },
-  {
-    path: '/integrations/slack',
-    label: 'Slack',
-    section: 'Integrations',
-    title: 'Connecting Slack to Landfall · Landfall Docs',
-    description:
-      'Post approved incident updates into a Slack channel, and optionally let people vote on a decision from Slack. Landfall never reads your workspace’s message history.',
-  },
-  {
-    path: '/integrations/teams',
-    label: 'Microsoft Teams',
-    section: 'Integrations',
-    title: 'Connecting Microsoft Teams to Landfall · Landfall Docs',
-    description:
-      'Post approved incident updates into one Microsoft Teams channel through the webhook URL a Teams workflow gives you. Landfall never reads your Teams messages.',
-  },
-  {
-    path: '/integrations/telegram',
-    label: 'Telegram',
-    section: 'Integrations',
-    title: 'Connecting Telegram to Landfall · Landfall Docs',
-    description:
-      'Post incident updates to a Telegram chat through a bot you create with @BotFather. Landfall never reads your message history.',
-  },
-  {
-    path: '/integrations/manager-connector',
-    label: 'Manager connector',
-    section: 'Integrations',
-    title: 'The manager connector (remote MCP) · Landfall Docs',
-    description:
-      'Point Claude at your Landfall organization and ask in plain language what is burning now, what happened last month, and what is waiting on a decision, through a read-only remote MCP connector.',
-  },
-  {
-    path: '/integrations/github',
-    label: 'GitHub',
-    section: 'Integrations',
-    title: 'Connecting GitHub to Landfall · Landfall Docs',
-    description:
-      'Install one platform-level GitHub App on your organization so Beacon, the room’s AI agent, can search code, read commits and pull requests, and trace an incident to the change that caused it.',
-  },
-  {
-    path: '/integrations/sentry',
-    label: 'Sentry',
-    section: 'Integrations',
-    title: 'Connecting Sentry to Landfall · Landfall Docs',
-    description:
-      'Connect Sentry with an Internal Integration token so Beacon, the room’s AI agent, can read your issues and their error events during an investigation.',
-  },
-  {
-    // 641-cortex-xdr-integration (epic #641, issue #646). Triggering has its own page below.
-    path: '/integrations/cortex-xdr',
-    label: 'Cortex XDR',
-    section: 'Integrations',
-    title: 'Connecting Palo Alto Cortex XDR to Landfall · Landfall Docs',
-    description:
-      'Connect Palo Alto Cortex XDR with a Standard API key and its key ID so Beacon, the room’s AI agent, can read your alerts and incidents during an investigation.',
+      'Connect your own Grafana as a source Beacon, the room’s AI agent, can query during an investigation, reaching every datasource Grafana already has configured, not just Grafana itself.',
   },
   {
     // 20260824-otel-collector (FR-009). Retitled/rescoped by fix/split-otel-prometheus-docs:
@@ -290,6 +227,7 @@ export const PAGES: DocPage[] = [
     path: '/integrations/prometheus',
     label: 'Prometheus',
     section: 'Integrations',
+    group: 'Cloud and telemetry',
     title: 'Connecting Prometheus to Landfall · Landfall Docs',
     description:
       'Connect your own Prometheus as a source Beacon, the room’s AI agent, can query during an investigation.',
@@ -299,25 +237,48 @@ export const PAGES: DocPage[] = [
     path: '/integrations/loki',
     label: 'Loki',
     section: 'Integrations',
+    group: 'Cloud and telemetry',
     title: 'Connecting Loki to Landfall · Landfall Docs',
     description:
       'Connect your own Loki as a source Beacon, the room’s AI agent, can query during an investigation.',
   },
   {
-    // 20260822-124217-grafana (FR-005). Fourth and final feature in the self-hosted observability
-    // sequence, reaching not just Grafana itself but every datasource it already has configured.
-    path: '/integrations/grafana',
-    label: 'Grafana',
+    path: '/integrations/sentry',
+    label: 'Sentry',
     section: 'Integrations',
-    title: 'Connecting Grafana to Landfall · Landfall Docs',
+    group: 'Cloud and telemetry',
+    title: 'Connecting Sentry to Landfall · Landfall Docs',
     description:
-      'Connect your own Grafana as a source Beacon, the room’s AI agent, can query during an investigation, reaching every datasource Grafana already has configured, not just Grafana itself.',
+      'Connect Sentry with an Internal Integration token so Beacon, the room’s AI agent, can read your issues and their error events during an investigation.',
+  },
+  {
+    // 20260906-204144-data-source-sdk (FR-014): a developer-hosted service speaking the Landfall
+    // Source Protocol, connected by base URL. Triggering has its own page below.
+    path: '/integrations/remote-source',
+    label: 'Remote source',
+    section: 'Integrations',
+    group: 'Cloud and telemetry',
+    title: 'Connecting a remote source to Landfall · Landfall Docs',
+    description:
+      'Connect a telemetry service you host yourself, written in any language, as a source Beacon, the room’s AI agent, can query during an investigation. It speaks the Landfall Source Protocol over HTTP or gRPC, and Landfall connects to it by base URL.',
+  },
+  {
+    // pluggable-core US4 (research R16, constitution integration DoD item 1): the generic MCP
+    // source. Not one vendor: any MCP server over Streamable HTTP, read-only tools only.
+    path: '/integrations/mcp-server',
+    label: 'MCP server',
+    section: 'Integrations',
+    group: 'Cloud and telemetry',
+    title: 'Connecting an MCP server to Landfall · Landfall Docs',
+    description:
+      'Connect any MCP server you already run as a source Beacon, the room’s AI agent, can query during an investigation. Landfall offers only the tools the server marks read-only.',
   },
   {
     // specs/20261003-020000-k8s-cluster-agent: the in-cluster agent.
     path: '/integrations/kubernetes',
     label: 'Kubernetes',
     section: 'Integrations',
+    group: 'Agents you run',
     title: 'Connecting a Kubernetes cluster to Landfall · Landfall Docs',
     description:
       'Install the Landfall Kubernetes agent with one Helm command. It dials out to Landfall, never needs to be reachable, and answers read-only questions only for incidents the cluster is part of.',
@@ -327,19 +288,77 @@ export const PAGES: DocPage[] = [
     path: '/integrations/mysql',
     label: 'MySQL',
     section: 'Integrations',
+    group: 'Agents you run',
     title: 'Connecting MySQL to Landfall · Landfall Docs',
     description:
       'Run the Landfall MySQL agent next to your databases with docker run or Helm. It reads schema changes, error spikes, statement digests, sessions and lock waits through a read-only user whose password stays with you, and it never reads a table row.',
   },
   {
-    // 20260906-204144-data-source-sdk (FR-014): a developer-hosted service speaking the Landfall
-    // Source Protocol, connected by base URL. Triggering has its own page below.
-    path: '/integrations/remote-source',
-    label: 'Remote source',
+    path: '/integrations/pagerduty',
+    label: 'PagerDuty',
     section: 'Integrations',
-    title: 'Connecting a remote source to Landfall · Landfall Docs',
+    group: 'Paging and on-call',
+    title: 'Connecting PagerDuty to Landfall · Landfall Docs',
     description:
-      'Connect a telemetry service you host yourself, written in any language, as a source Beacon, the room’s AI agent, can query during an investigation. It speaks the Landfall Source Protocol over HTTP or gRPC, and Landfall connects to it by base URL.',
+      'Connect PagerDuty with a read-only REST API token so the war room knows who is on call and, once you name an escalation policy, who comes next.',
+  },
+  {
+    // specs/20261017-130858-native-oncall: schedules and escalation policies built in Landfall.
+    path: '/integrations/native-oncall',
+    label: 'Native on-call',
+    section: 'Integrations',
+    group: 'Paging and on-call',
+    title: 'Native on-call: schedules and escalation policies · Landfall Docs',
+    description:
+      'Build on-call schedules with layers, restrictions and overrides, and escalation policies with steps and repeats, inside Landfall, then switch your organization to answer from them.',
+  },
+  {
+    path: '/integrations/opsgenie',
+    label: 'Opsgenie',
+    section: 'Integrations',
+    group: 'Paging and on-call',
+    title: 'Connecting Opsgenie to Landfall · Landfall Docs',
+    description:
+      'Save an Opsgenie API key (GenieKey) for Test connection and for optional writes that acknowledge or close a linked alert from the room, each approved by a person. Landfall reads no alerts or schedules from Opsgenie.',
+  },
+  {
+    path: '/integrations/slack',
+    label: 'Slack',
+    section: 'Integrations',
+    group: 'Chat, voice and updates',
+    title: 'Connecting Slack to Landfall · Landfall Docs',
+    description:
+      'Post approved incident updates into a Slack channel, and optionally let people vote on a decision from Slack. Landfall never reads your workspace’s message history.',
+  },
+  {
+    path: '/integrations/teams',
+    label: 'Microsoft Teams',
+    section: 'Integrations',
+    group: 'Chat, voice and updates',
+    title: 'Connecting Microsoft Teams to Landfall · Landfall Docs',
+    description:
+      'Post approved incident updates into one Microsoft Teams channel through the webhook URL a Teams workflow gives you. Landfall never reads your Teams messages.',
+  },
+  {
+    path: '/integrations/telegram',
+    label: 'Telegram',
+    section: 'Integrations',
+    group: 'Chat, voice and updates',
+    title: 'Connecting Telegram to Landfall · Landfall Docs',
+    description:
+      'Post incident updates to a Telegram chat through a bot you create with @BotFather. Landfall never reads your message history.',
+  },
+  {
+    // 20260905-104436-buzz-acp-integration (FR-022): the Buzz setup guide. Three independent
+    // directions on one page (agent in Buzz, Edge attach, channel updates); triggering has its
+    // own page under Triggering integrations, per the one-page-per-integration directive.
+    path: '/integrations/buzz',
+    label: 'Buzz',
+    section: 'Integrations',
+    group: 'Chat, voice and updates',
+    title: 'Connecting Buzz to Landfall · Landfall Docs',
+    description:
+      'Put a Landfall investigator in a Buzz channel from the persona pack or through Landfall Edge, and post incident updates and a canvas summary into one Buzz channel with an identity Landfall generates and keeps.',
   },
   {
     // 20260914-real-voice-adapters: the war room's voice room with a real media server
@@ -347,9 +366,48 @@ export const PAGES: DocPage[] = [
     path: '/integrations/voice',
     label: 'Voice room',
     section: 'Integrations',
+    group: 'Chat, voice and updates',
     title: 'Voice room · Landfall Docs',
     description:
       'Carry audio between the people in a war room through a LiveKit media server and, when recording is on, turn the recording into a transcript every agent reads, with a speech engine that speaks the OpenAI transcription API. Recording is off by default.',
+  },
+  {
+    path: '/integrations/github',
+    label: 'GitHub',
+    section: 'Integrations',
+    group: 'Code and tickets',
+    title: 'Connecting GitHub to Landfall · Landfall Docs',
+    description:
+      'Install one platform-level GitHub App on your organization so Beacon, the room’s AI agent, can search code, read commits and pull requests, and trace an incident to the change that caused it.',
+  },
+  {
+    // specs/20261017-120818-jira-follow-ups (constitution v1.2.0 DoD item 1): follow-ups to Jira tickets.
+    path: '/integrations/jira',
+    label: 'Jira',
+    section: 'Integrations',
+    group: 'Code and tickets',
+    title: 'Connecting Jira to Landfall · Landfall Docs',
+    description:
+      'Connect Jira with an API token so a person can turn an incident follow-up into a Jira ticket with one click, and the room can see how that ticket is going. Status flows from Jira to Landfall only.',
+  },
+  {
+    // 641-cortex-xdr-integration (epic #641, issue #646). Triggering has its own page below.
+    path: '/integrations/cortex-xdr',
+    label: 'Cortex XDR',
+    section: 'Integrations',
+    group: 'Security',
+    title: 'Connecting Palo Alto Cortex XDR to Landfall · Landfall Docs',
+    description:
+      'Connect Palo Alto Cortex XDR with a Standard API key and its key ID so Beacon, the room’s AI agent, can read your alerts and incidents during an investigation.',
+  },
+  {
+    path: '/integrations/manager-connector',
+    label: 'Manager connector',
+    section: 'Integrations',
+    group: 'AI assistants',
+    title: 'The manager connector (remote MCP) · Landfall Docs',
+    description:
+      'Point Claude at your Landfall organization and ask in plain language what is burning now, what happened last month, and what is waiting on a decision, through a read-only remote MCP connector.',
   },
   {
     // specs/20260825-architecture-map (epic #2027, constitution Integration DoD item 1): upload
@@ -361,6 +419,7 @@ export const PAGES: DocPage[] = [
     path: '/integrations/architecture-map',
     label: 'Architecture map',
     section: 'Integrations',
+    group: 'Architecture and status',
     title: 'Architecture map · Landfall Docs',
     description:
       'Upload your own diagrams and docs. Landfall redacts them and reads them into a structured map of services, dependencies and external systems that every investigation starts with, and any admin can correct it.',
@@ -371,19 +430,10 @@ export const PAGES: DocPage[] = [
     path: '/integrations/vendor-status-watch',
     label: 'Vendor Status Watch',
     section: 'Integrations',
+    group: 'Architecture and status',
     title: 'Vendor Status Watch · Landfall Docs',
     description:
       'Watch the published status feeds of Cloudflare, Datadog, GitHub and Stripe and match a disruption against your Architecture Map, naming the affected dependency rather than only the vendor.',
-  },
-  {
-    // pluggable-core US4 (research R16, constitution integration DoD item 1): the generic MCP
-    // source. Not one vendor: any MCP server over Streamable HTTP, read-only tools only.
-    path: '/integrations/mcp-server',
-    label: 'MCP server',
-    section: 'Integrations',
-    title: 'Connecting an MCP server to Landfall · Landfall Docs',
-    description:
-      'Connect any MCP server you already run as a source Beacon, the room’s AI agent, can query during an investigation. Landfall offers only the tools the server marks read-only.',
   },
   {
     // Feature 20260818 (US2): moved here from 'Integrations'. This page has always
@@ -564,7 +614,7 @@ export const PAGES: DocPage[] = [
     section: 'Architecture',
     title: 'Shared context · Landfall Docs',
     description:
-      'How a war room’s shared context works: what is staged (what a responder’s harness shares, and what a person proposes), the bar each kind of claim must meet, who votes (the people in the room; a harness casts no vote on a default install), the human override that always wins, who pulled the current picture, how an item is removed and how the agents that had it are told.',
+      'How a war room’s shared context works: what is staged (what a responder’s coding agent shares, and what a person proposes), the bar each kind of claim must meet, who votes (the people in the room; a coding agent casts no vote on a default install), the human override that always wins, who pulled the current picture, how an item is removed and how the agents that had it are told.',
   },
   {
     // specs/20260921-101054-war-room-chat-context (T059, US4)
@@ -573,7 +623,7 @@ export const PAGES: DocPage[] = [
     section: 'Architecture',
     title: 'The war room chat · Landfall Docs',
     description:
-      'Who shares a room (people, Beacon, each responder’s favorite harness, and the Company second brain as a source that never posts), how a message is read, the live run row, when Beacon replies, threads and reactions, unread and search, and the room’s settings.',
+      'Who shares a room (people, Beacon, each responder’s coding agent, and the Company second brain as a source that never posts), how a message is read, the live run row, when Beacon replies, threads and reactions, unread and search, and the room’s settings.',
   },
   {
     // specs/20260921-101054-war-room-chat-context (T059, US4)

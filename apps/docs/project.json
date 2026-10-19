@@ -18,7 +18,8 @@
           "vite build",
           "vite build -c vite.ssr.config.ts",
           "node scripts/prerender.mjs",
-          "node scripts/gen-sitemap.mjs"
+          "node scripts/gen-sitemap.mjs",
+          "node scripts/gen-llms.mjs"
         ],
         "parallel": false,
         "cwd": "apps/docs"

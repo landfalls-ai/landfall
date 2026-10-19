@@ -199,7 +199,7 @@ export function CortexXdrTriggeringDoc(): React.ReactElement {
         </div>
         <p>
           Only <span className="mono">incident_id</span> and <span className="mono">creation_time</span>{' '}
-          are required. Any other missing field is simply left out.
+          are required. Any other missing field is left out.
         </p>
 
         <h2 id="test-it">3. Test it</h2>
