@@ -14,22 +14,35 @@ interface LayoutProps {
   children: React.ReactNode;
 }
 
-/** Sidebar link groups — shared between the desktop sidebar and the mobile menu. */
+/** Sidebar link groups — shared between the desktop sidebar and the mobile menu.
+ * Inside a section, pages that carry a `group` (the Integrations catalog) get a
+ * small label whenever the group changes, so a 28-page list reads by purpose
+ * (cloud and telemetry, paging, chat) rather than as one alphabet. */
 function NavSections({ path }: { path: string }): React.ReactElement {
   return (
     <>
-      {SECTIONS.map((section) => (
-        <React.Fragment key={section}>
-          <h4>{section}</h4>
-          <nav>
-            {PAGES.filter((p) => p.section === section).map((p) => (
-              <a key={p.path} href={p.path} aria-current={path === p.path ? 'page' : undefined}>
-                {p.label}
-              </a>
-            ))}
-          </nav>
-        </React.Fragment>
-      ))}
+      {SECTIONS.map((section) => {
+        let lastGroup: string | undefined;
+        return (
+          <React.Fragment key={section}>
+            <h4>{section}</h4>
+            <nav>
+              {PAGES.filter((p) => p.section === section).map((p) => {
+                const label = p.group && p.group !== lastGroup ? p.group : null;
+                lastGroup = p.group ?? lastGroup;
+                return (
+                  <React.Fragment key={p.path}>
+                    {label && <h5>{label}</h5>}
+                    <a href={p.path} aria-current={path === p.path ? 'page' : undefined}>
+                      {p.label}
+                    </a>
+                  </React.Fragment>
+                );
+              })}
+            </nav>
+          </React.Fragment>
+        );
+      })}
     </>
   );
 }
@@ -127,7 +140,8 @@ export function Layout({ path, children }: LayoutProps): React.ReactElement {
         Landfall Docs · open source CLI at{' '}
         <a href={CLI_REPO_URL} rel="noreferrer">
           landfalls-ai/landfall-cli
-        </a>
+        </a>{' '}
+        · for AI assistants: <a href="/llms.txt">llms.txt</a>
       </footer>
     </div>
   );

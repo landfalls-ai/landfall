@@ -10,11 +10,11 @@ export function GettingStarted(): React.ReactElement {
         <div className="eyebrow">Get started</div>
         <h1>Quickstart: from install to a live war room</h1>
         <p className="lead">
-          The <span className="mono">landfall</span> CLI turns your favorite harness (the coding
-          agent you already use: Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf)
-          into a live investigator in your team&apos;s shared war room. Its findings land on the
-          incident timeline in realtime, and it pulls everyone else&apos;s discoveries between
-          tasks. Setup is three commands and about five minutes.
+          The <span className="mono">landfall</span> CLI turns the coding agent you already use
+          (Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf; Landfall calls it your
+          favorite harness) into a live investigator in your team&apos;s shared war room. Its
+          findings land on the incident timeline in realtime, and it pulls everyone else&apos;s
+          discoveries between tasks. Setup is three commands.
         </p>
 
         <h2 id="what-youll-need">What you&apos;ll need</h2>

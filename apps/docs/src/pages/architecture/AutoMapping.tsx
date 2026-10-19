@@ -187,7 +187,7 @@ export function AutoMappingArchitectureDoc(): React.ReactElement {
 
         <h2 id="currency">Keeping up with reality</h2>
         <p>
-          A rescrape revises the map in place: an unchanged service is simply reconfirmed, a new
+          A rescrape revises the map in place: an unchanged service is reconfirmed, a new
           one is added, and one that can no longer be found is recorded as no longer observed. It
           is never deleted on a single pass, because a transient read failure and a real
           decommission look identical in one observation. A human&apos;s correction to any derived

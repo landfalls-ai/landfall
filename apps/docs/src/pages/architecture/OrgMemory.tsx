@@ -204,7 +204,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
             <strong>Reciprocal Rank Fusion</strong> (k=60): each list contributes{' '}
             <span className="mono">1 / (60 + rank)</span> per entry it contains, summed across both
             lists, then sorted descending. An entry ranked highly on <em>either</em> signal, or
-            both, rises to the top; an entry absent from a list simply contributes nothing from it.
+            both, rises to the top; an entry absent from a list contributes nothing from it.
             The fused, wide list is only sliced down to the caller&apos;s real result count after
             fusion, so a candidate that ranked outside the top 5 on one signal but highly on the
             other still gets a fair combined score instead of being discarded before it has a
@@ -229,7 +229,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         <div className="callout tip">
           <span className="callout-label">Degrade, never fail</span>
           If the embedding call fails or times out, whether on write or on read, the affected side
-          simply falls back to the lexical signal alone rather than losing the entry or the query.
+          falls back to the lexical signal alone rather than losing the entry or the query.
           A write leaves the entry&apos;s vector <span className="mono">NULL</span> (eligible for
           later backfill); a query returns lexical-only results. &ldquo;Nothing relevant on
           record&rdquo; stays reserved for a query that genuinely matches nothing on either signal.

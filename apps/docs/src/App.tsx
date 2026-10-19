@@ -2,6 +2,7 @@ import React from 'react';
 import { Layout } from './Layout';
 import { DocsIndex } from './pages/DocsIndex';
 import { ConceptsDoc } from './pages/Concepts';
+import { LimitsDoc } from './pages/Limits';
 import { GettingStarted } from './pages/GettingStarted';
 import { ClaudeCode } from './pages/ClaudeCode';
 import { ClaudeDesktop } from './pages/ClaudeDesktop';
@@ -82,6 +83,7 @@ import { syncHead } from './head';
 const ROUTES: Record<string, () => React.ReactElement> = {
   '/': () => <DocsIndex />,
   '/concepts': () => <ConceptsDoc />,
+  '/limits': () => <LimitsDoc />,
   '/getting-started': () => <GettingStarted />,
   '/claude-code': () => <ClaudeCode />,
   '/claude-desktop': () => <ClaudeDesktop />,

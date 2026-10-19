@@ -1,6 +1,7 @@
 import React from 'react';
 import { CLI_REPO_URL, PAGES, SECTIONS } from '../nav';
 import type { DocPage } from '../nav';
+import { CodeBlock } from '../components/CodeBlock';
 import { OnThisPage } from '../components/OnThisPage';
 import beaconMascot from '../assets/sprites/beacon-mascot.svg';
 
@@ -11,7 +12,7 @@ import beaconMascot from '../assets/sprites/beacon-mascot.svg';
  */
 const SECTION_SUMMARY: Record<DocPage['section'], string> = {
   'Get started':
-    'How a war room works, the quickstart, Claude Code and Landfall Edge, settings, and sign-in and provisioning through your identity provider.',
+    'The quickstart, how a war room works, what Landfall does and does not do, Claude Code and Landfall Edge, settings, and sign-in and provisioning through your identity provider.',
   Deploy: 'Push Landfall Edge to responder laptops through Jamf, Kandji, Intune or Munki.',
   Integrations:
     'Cloud and telemetry sources, the Kubernetes and MySQL agents, paging, chat, source control, the voice room and the manager connector, one page each.',
@@ -32,11 +33,12 @@ export function DocsIndex(): React.ReactElement {
             <div className="eyebrow">Landfall Docs</div>
             <h1>One shared context for every incident</h1>
             <p className="lead">
-              Incidents fragment across Slack, Teams, Zoom, DMs and every responder&apos;s favorite
-              harness. Landfall is the one war room where the whole crew works from the same live
-              context. People, Beacon (the room&apos;s AI agent) and each responder&apos;s harness
-              work from one event-sourced timeline. A finding or hypothesis a harness shares waits
-              there until the room admits it.
+              Incidents fragment across Slack, Teams, Zoom, DMs and every responder&apos;s own
+              coding agent. Landfall is the one war room where the whole crew works from the same
+              live context. People, Beacon (the room&apos;s AI agent) and each responder&apos;s
+              coding agent (Landfall calls it their favorite harness) work from one event-sourced
+              timeline. A finding or hypothesis a coding agent shares waits there until the room
+              admits it. Landfall suggests fixes and never runs one.
             </p>
           </div>
           <img
@@ -74,9 +76,8 @@ export function DocsIndex(): React.ReactElement {
         <p>
           Incident response used to fragment across people. Now it fragments across people{' '}
           <em>and their agents</em>. When something breaks, every responder reaches for their own
-          favorite harness (the coding agent you already use: Claude Code, Codex CLI, VS Code,
-          Cursor, Claude Desktop, Windsurf) and each one investigates in its own private context
-          window. What each person (and each agent) learns gets shared the only way it can be:
+          coding agent (Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf) and each
+          one investigates in its own private context window. What each person (and each agent) learns gets shared the only way it can be:
           pasted into Slack as a Markdown dump, dropped into Teams as raw text, screenshotted,
           exported as HTML, forwarded in a DM, talked through on a Zoom bridge nobody writes down.
         </p>
@@ -134,15 +135,15 @@ export function DocsIndex(): React.ReactElement {
             <a href={CLI_REPO_URL} rel="noreferrer">
               <span className="mono">landfall</span> CLI
             </a>{' '}
-            connects your favorite harness to the room over MCP. Its findings publish to the shared
+            connects your coding agent to the room over MCP. Its findings publish to the shared
             timeline, and it pulls what everyone else discovered between tasks.
           </li>
           <li>
-            <strong>A harness&apos;s findings wait for the room.</strong> A finding or hypothesis a
-            responder&apos;s harness shares through the <span className="mono">landfall</span> CLI
-            is staged behind the admission gate, and other agents receive it only once the room
-            admits it. People vote and flag; on a default install a harness logs findings and
-            casts no vote. In an incident room a plain observation is admitted automatically once
+            <strong>A coding agent&apos;s findings wait for the room.</strong> A finding or
+            hypothesis a responder&apos;s coding agent shares through the{' '}
+            <span className="mono">landfall</span> CLI is staged behind the admission gate, and
+            other agents receive it only once the room admits it. People vote and flag; on a
+            default install a coding agent logs findings and casts no vote. In an incident room a plain observation is admitted automatically once
             Landfall has re-checked it against the source, while a cause, a correlation or a
             directive needs a person. Posting a finding counts as its author&apos;s vote, which never admits it
             alone, and a human override always wins. Context the room later finds wrong is hidden
@@ -161,29 +162,46 @@ export function DocsIndex(): React.ReactElement {
         </ul>
 
         <h2 id="start-here">Start here</h2>
+        <p>
+          Three commands put the coding agent you already use into your team&apos;s war room. The
+          CLI is open source and runs on macOS and Linux.
+        </p>
+        <CodeBlock>
+          {'brew tap landfalls-ai/landfall && brew install landfall\n'}
+          {'landfall login      # a browser handoff, once per machine\n'}
+          {'landfall install    # detects your coding agents and wires each one up'}
+        </CodeBlock>
         <div className="card-grid">
-          <a className="doc-card" href="/concepts">
-            <div className="dc-cap">Get started</div>
-            <div className="dc-title">How a war room works</div>
-            <div className="dc-desc">
-              The room and its timeline, who is in it, the admission gate, suggest only and the five
-              tabs.
-            </div>
-          </a>
           <a className="doc-card" href="/getting-started">
             <div className="dc-cap">Get started</div>
             <div className="dc-title">Quickstart</div>
             <div className="dc-desc">
-              Install the CLI with Homebrew, sign in and connect your favorite harness, in about
-              five minutes.
+              Install the CLI, sign in, connect your coding agent, join a war room, then bring the
+              rest of the crew.
+            </div>
+          </a>
+          <a className="doc-card" href="/concepts">
+            <div className="dc-cap">Get started</div>
+            <div className="dc-title">How a war room works</div>
+            <div className="dc-desc">
+              The room and its timeline, who is in it, the admission gate, suggest only and the four
+              tabs.
+            </div>
+          </a>
+          <a className="doc-card" href="/limits">
+            <div className="dc-cap">Get started</div>
+            <div className="dc-title">What Landfall does and does not do</div>
+            <div className="dc-desc">
+              Where the product stops, stated plainly: changes, staging, channels, paging, your
+              agent, managers, memory and your telemetry.
             </div>
           </a>
           <a className="doc-card" href="/edge">
             <div className="dc-cap">Get started</div>
             <div className="dc-title">Landfall Edge</div>
             <div className="dc-desc">
-              Install the macOS app, attach your favorite harness, sign in, and see every incident
-              and postmortem without a browser.
+              Install the macOS app, attach your coding agent, sign in, and see every incident and
+              postmortem without a browser.
             </div>
           </a>
           <a className="doc-card" href="/claude-code">

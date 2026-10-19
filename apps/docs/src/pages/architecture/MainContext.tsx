@@ -85,7 +85,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
             typically opened by an agent. It is decided by a{' '}
             <em>strict majority of the humans currently in the room</em>, so three joined
             investigators need two votes. There is no timeout and no override: a proposal that
-            never reaches a majority simply stays open.
+            never reaches a majority stays open.
           </li>
         </ul>
 
