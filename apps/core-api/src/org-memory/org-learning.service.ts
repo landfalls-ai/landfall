@@ -8,7 +8,11 @@
 // not a gate but what it is allowed to rest on:
 //
 //   - It reads only what was ADMITTED to the room's main context at close
-//     (the same projection every other reader uses), plus the timeline.
+//     (the same projection every other reader uses), plus the timeline. The
+//     timeline is filtered the way every other model reader's is
+//     (`agentVisible`), and a row that only a claim nobody admitted rests on,
+//     or that repeats such a claim word for word, is left out too
+//     (`withheldSourceSeqs`, `withheldMatcher`; issue #2410).
 //   - A model may draft, but the host decides: every lesson, resource and
 //     dependency must cite an admitted finding the host actually showed the
 //     model, and every quote is copied from the finding itself
@@ -45,7 +49,7 @@ import {
 } from '@landfall/contracts';
 import { classifyClaims, type ConfidenceInputs } from '@landfall/mcp-gateway';
 import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
-import type { Claim } from '@landfall/vetting';
+import { CLAIM_EVENT_TYPES, type Claim } from '@landfall/vetting';
 import {
   LEARNING_CAPS,
   MEMORY_STORE,
@@ -61,6 +65,7 @@ import {
   relateDraft,
   validateLearningDraft,
   withAdmissionGuard,
+  withheldMatcher,
   type BeliefForLearning,
   type DeterministicRemediation,
   type EmbeddingProvider,
@@ -78,12 +83,13 @@ import { ARCHITECTURE_MAP_STORE, isArchitectureEntryId, type ArchitectureMapStor
 import { IncidentsService } from '../incidents/incidents.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { AdmissionService } from '../vetting/admission.service';
+import { agentVisible } from '../vetting/context-filter';
 import { ImprovementsService } from '../improvements/improvements.service';
 import { loadDiagnosisEngine } from '../diagnosis/esm-loader';
 import { resolveModelProviderConfig } from '../diagnosis/resolve-model-provider';
 import { errorMessage } from '../common/error-message';
 import { withTimeout } from '../common/with-timeout';
-import { projectAdmission } from './admission-view';
+import { projectAdmission, type AdmissionView } from './admission-view';
 import { toClaimLikes } from './claim-mapping';
 import { EMBEDDING_PROVIDER } from './embedding-provider.token';
 import { OrgMemoryDowngradeService } from './org-memory-downgrade.service';
@@ -161,6 +167,61 @@ export function closingSeqOf(events: ReadonlyArray<{ seq?: number; type?: string
   return last;
 }
 
+/** A claim, as far as "which rows does it rest on" is concerned. */
+export interface ClaimSources {
+  seq: number;
+  provenance?: ReadonlyArray<{ sourceSeq?: number }>;
+}
+
+/**
+ * The timeline seqs that only claims outside the main context rest on: rows
+ * a staged, withdrawn or quarantined claim cites as its source, unless an
+ * admitted claim cites the same row. `agentVisible` already holds back a
+ * GATED source row (an edge agent's `edge.finding`); a Beacon hypothesis or a
+ * chat message carries no such flag, so the claim's own provenance is what
+ * says its row is still unreviewed. A claim counts as admitted only when it is
+ * in `admittedSeqs` and not in `quarantinedSeqs`, the reading `admittedClaims`
+ * uses.
+ */
+export function withheldSourceSeqs(
+  claims: readonly ClaimSources[],
+  admittedSeqs: ReadonlySet<number>,
+  quarantinedSeqs: ReadonlySet<number>,
+): Set<number> {
+  const inMainContext = (c: ClaimSources): boolean => admittedSeqs.has(c.seq) && !quarantinedSeqs.has(c.seq);
+  const sourcesOf = (c: ClaimSources): number[] => (c.provenance ?? []).flatMap((p) => (typeof p.sourceSeq === 'number' ? [p.sourceSeq] : []));
+  const cited = new Set(claims.filter(inMainContext).flatMap(sourcesOf));
+  const withheld = new Set<number>();
+  for (const c of claims) {
+    if (inMainContext(c)) continue;
+    for (const seq of sourcesOf(c)) if (!cited.has(seq)) withheld.add(seq);
+  }
+  return withheld;
+}
+
+/**
+ * The statement text of every claim outside the main context, read from the
+ * `claim.staged` rows themselves: the projection blanks a withdrawn claim's
+ * statement, and the row is still on the timeline.
+ */
+export function withheldStatements(
+  events: ReadonlyArray<{ seq?: number; type?: string; payload?: unknown }>,
+  admittedSeqs: ReadonlySet<number>,
+  quarantinedSeqs: ReadonlySet<number>,
+): string[] {
+  const out: string[] = [];
+  for (const e of events) {
+    if (e.type !== CLAIM_EVENT_TYPES.staged || typeof e.seq !== 'number') continue;
+    if (admittedSeqs.has(e.seq) && !quarantinedSeqs.has(e.seq)) continue;
+    const p = payloadOf(e);
+    for (const field of ['statement', 'statementText']) {
+      const value = text(p[field]);
+      if (value) out.push(value);
+    }
+  }
+  return out;
+}
+
 @Injectable()
 export class OrgLearningService {
   private readonly logger = new Logger(OrgLearningService.name);
@@ -215,7 +276,7 @@ export class OrgLearningService {
     if (!stored) {
       const admitted = await this.admittedClaims(slug, incidentId, events);
       if (admitted.claims.length === 0) return { status: 'empty' }; // nothing was in the main context at close
-      stored = await this.draftAndKeep(slug, tenantId, incidentId, closeSeq, events, admitted.claims);
+      stored = await this.draftAndKeep(slug, tenantId, incidentId, closeSeq, events, admitted);
     }
 
     // Admission is read AGAIN, just before anything is written. The model's
@@ -244,7 +305,7 @@ export class OrgLearningService {
     slug: string,
     incidentId: string,
     events: TimelineEvent[],
-  ): Promise<{ claims: LearningClaim[]; admittedSeqs: Set<number>; quarantinedSeqs: Set<number> }> {
+  ): Promise<{ claims: LearningClaim[]; admittedSeqs: Set<number>; quarantinedSeqs: Set<number>; view: AdmissionView }> {
     // A gate that cannot be read THROWS here. Reading it as "gate off" would
     // treat every staged claim as admitted and write it into memory; a failed
     // pass is retried, a wrong belief is not unlearned.
@@ -274,7 +335,7 @@ export class OrgLearningService {
           ...(resource && trigger?.kind && resource.toLowerCase() === trigger.id.toLowerCase() ? { resourceKind: trigger.kind } : {}),
         };
       });
-    return { claims, admittedSeqs, quarantinedSeqs };
+    return { claims, admittedSeqs, quarantinedSeqs, view };
   }
 
   private triggerEntity(events: readonly TimelineEvent[]): { id: string; kind?: string; label?: string } | null {
@@ -302,11 +363,20 @@ export class OrgLearningService {
     incidentId: string,
     closeSeq: number,
     events: TimelineEvent[],
-    claims: LearningClaim[],
+    admitted: { claims: LearningClaim[]; admittedSeqs: Set<number>; quarantinedSeqs: Set<number>; view: AdmissionView },
   ): Promise<StoredLearningReview> {
-    const quarantined = (await projectAdmission(this.admission, slug, events, 'throw')).quarantinedSeqs;
-    const timeline = this.compactTimeline(events, closeSeq, quarantined);
-    const remediations = this.remediations(events, closeSeq);
+    const { claims, admittedSeqs, quarantinedSeqs: quarantined, view } = admitted;
+    // What the model reads is what an ownerless agent would be given
+    // (`agentVisible`, with this room's own gate), minus the rows that only a
+    // claim nobody admitted rests on, minus any row that repeats such a claim
+    // word for word. Issue #2410: a staged finding's text reached the stored
+    // review through its source row, which is not the claim.staged row.
+    const heldSeqs = withheldSourceSeqs(view.claims, admittedSeqs, quarantined);
+    const heldStatements = withheldStatements(events, admittedSeqs, quarantined);
+    const repeatsWithheld = withheldMatcher(heldStatements, claims.map((c) => c.statement));
+    const shown = agentVisible(events, undefined, view.agentVisibleOptions).filter((e) => !heldSeqs.has(e.seq ?? -1));
+    const timeline = this.compactTimeline(shown, closeSeq, quarantined, repeatsWithheld);
+    const remediations = this.remediations(shown, closeSeq).filter((r) => !repeatsWithheld(r.description));
     const trigger = this.triggerEntity(events);
     const state = await this.incidents.getState(slug, incidentId).catch(() => null);
     const title = text((state?.state as Record<string, unknown> | undefined)?.['title']);
@@ -314,7 +384,7 @@ export class OrgLearningService {
 
     const knownElements = await this.knownElements(tenantId, claims, trigger);
     const knownBeliefs = await this.knownBeliefs(tenantId, incidentId, [title, trigger?.id ?? '', ...new Set(claims.map((c) => c.subject.subjectKey))].filter(Boolean).join(' '));
-    const validation = { claims, timeline, knownBeliefs, knownElements, participantNames: this.participantNames(events) };
+    const validation = { claims, timeline, knownBeliefs, knownElements, participantNames: this.participantNames(events), withheldStatements: heldStatements };
 
     // The finding's own type when the map knows the resource, so the fallback
     // does not call a known database a component.
@@ -491,8 +561,14 @@ export class OrgLearningService {
   }
 
   /** At most 80 rows a reader needs to follow the incident, in order. Rows
-   * that were quarantined are left out: the room rejected them. */
-  private compactTimeline(events: readonly TimelineEvent[], closeSeq: number, quarantined: ReadonlySet<number>): LearningTimelineRow[] {
+   * that were quarantined are left out: the room rejected them. So is a row
+   * `withholds` recognises, one that repeats a claim outside the main context. */
+  private compactTimeline(
+    events: readonly TimelineEvent[],
+    closeSeq: number,
+    quarantined: ReadonlySet<number>,
+    withholds: (text: string) => boolean = () => false,
+  ): LearningTimelineRow[] {
     const rows: Array<LearningTimelineRow & { priority: number }> = [];
     for (const e of events) {
       if (typeof e.seq !== 'number' || e.seq > closeSeq || quarantined.has(e.seq)) continue;
@@ -501,6 +577,10 @@ export class OrgLearningService {
       if (e.type === 'chat.message' && e.actorType !== 'human') continue;
       const summary = this.rowText(e);
       if (!summary) continue;
+      // Checked on the whole row and on its bare words, before the row is cut
+      // to 240 characters, so a long staged statement still matches.
+      const bare = text(payloadOf(e)['text']) || text(payloadOf(e)['statement']) || text(payloadOf(e)['description']);
+      if (withholds(summary) || (bare && withholds(bare))) continue;
       rows.push({ seq: e.seq, type: e.type ?? '', at: e.occurredAt ?? '', text: clip(summary, TIMELINE_TEXT_CHARS), priority });
     }
     return rows

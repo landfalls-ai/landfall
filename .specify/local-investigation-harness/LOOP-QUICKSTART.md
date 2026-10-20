@@ -149,6 +149,7 @@ hosted MCP App canvas, Edge's own panel, real voice media or Buzz.
 The persona plays (admin as a non-owner, a viewer, tenant isolation, an API key, the catch-up
 brief, the post-resolve lifecycle) run in t0, t1 and t4 whenever `--personas` names a roster
 with an admin, a viewer or an outsider (`libs/diagnosis-agent/local-harness/personas.json`).
-One of them, `viewer-writes-refused`, is red by design until the product gates viewers
-(landfalls-ai/landfall#2408), and a red check in every round makes the loop FAILING: pass
-`--skip=viewer-writes` to keep a loop's verdict about everything else.
+A viewer is read-only since 2026-10-20 (landfalls-ai/landfall#2408), so `viewer-writes-refused`
+is expected green in every round. A red check there is a regression, and it makes the loop
+FAILING; do not skip it. The `--skip=` flag still takes any play id, for a play you mean to
+drop, but no loop needs `--skip=viewer-writes` any more.

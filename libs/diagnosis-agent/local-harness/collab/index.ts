@@ -50,9 +50,10 @@
 //                         the roster has the persona and say why when it does not:
 //                         admin-direct-admit,admin-switch,responder-cannot-admit,
 //                         human-only-events,tenant-isolation,api-key,handoff-brief,
-//                         viewer,viewer-writes (fails today: the product does not gate
-//                         viewers; skip it to keep a loop green), dedup-folds (only
-//                         with --scenario), and lifecycle (after --end=resolve)
+//                         viewer,viewer-writes (a viewer is read-only since 2026-10-20,
+//                         #2408; a red viewer-writes is a regression, do not skip it),
+//                         dedup-folds (only with --scenario), and lifecycle (after
+//                         --end=resolve)
 //
 // A run whose roster has a persona (an admin, a viewer or an outsider) holds
 // `.runs/collab/.lock-<org>` for its whole run: the persona plays switch an org-wide
@@ -246,9 +247,16 @@ async function main(): Promise<void> {
   // Joins are sequential on purpose: ticket redemption is event-sourced with
   // optimistic concurrency, and six agents redeeming in the same instant made
   // two of them lose every retry and get refused (observed 2026-09-13).
+  // A viewer brings no agent: a viewer is read-only since 2026-10-20 (#2408),
+  // so minting a share link as one is refused, which `viewer-writes-refused`
+  // asserts on purpose. The viewer stays seated as a person for the viewer plays.
   const agents: AgentHandle[] = [];
   try {
     for (const investigator of investigators) {
+      if (investigator.role === 'viewer') {
+        log(`${investigator.name} (viewer) brings no agent: a viewer cannot mint a share link`);
+        continue;
+      }
       for (let n = 0; n < agentsPerUser; n += 1) {
         agents.push(await spawnAgent({ investigator, label: `${investigator.name}-${n + 1}`, orgSlug, incidentId, runDir, joinMode, log }));
       }

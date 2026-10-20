@@ -125,3 +125,23 @@ describe('the canvas no longer prints a byline (T039)', () => {
     expect(renderToStaticMarkup(<CanvasPanel {...base} investigation="idle" />)).not.toContain('canvas-tab-count');
   });
 });
+
+// landfalls-ai/landfall#2408: starting a run is a write, so a viewer is offered no start control anywhere on the canvas.
+describe('<CanvasPanel> start controls for a viewer who may not write', () => {
+  it('shows the retry after a give-up to a member who may write, and not to a viewer', () => {
+    const writer = renderToStaticMarkup(<CanvasPanel {...base} investigation="gaveup" readOnly={false} />);
+    expect(writer).toContain('Investigate again');
+    const viewer = renderToStaticMarkup(<CanvasPanel {...base} investigation="gaveup" readOnly />);
+    expect(viewer).not.toContain('Investigate again');
+    // The honest ending is still said.
+    expect(viewer).toContain('Investigation ended. No root cause found.');
+  });
+
+  it('offers no Start investigation in the empty canvas, even where a host turns it on', () => {
+    const viewer = renderToStaticMarkup(<CanvasPanel {...base} investigation="idle" startInEmptyState readOnly />);
+    expect(viewer).not.toContain('Start investigation');
+    expect(viewer).not.toContain('data-testid="start-investigation"');
+    const writer = renderToStaticMarkup(<CanvasPanel {...base} investigation="idle" startInEmptyState readOnly={false} />);
+    expect(writer).toContain('Start investigation');
+  });
+});

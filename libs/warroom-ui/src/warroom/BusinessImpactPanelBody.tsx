@@ -150,10 +150,13 @@ export function BusinessImpactPanelBody({
   data,
   busy,
   onReport,
+  readOnly = false,
 }: {
   data: IncidentBusinessImpact | null | undefined;
   busy: boolean;
   onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel; startedAt?: string }) => void;
+  /** A viewer who may not write: the list reads the same, with no report, withdraw or timing controls. */
+  readOnly?: boolean;
 }): React.ReactElement | null {
   // A partial or empty response (a proxy error body, an older server) has no `impact`: show nothing rather than crash the room.
   if (!data || !data.impact || data.impact.state === 'not-known') return null;
@@ -202,35 +205,37 @@ export function BusinessImpactPanelBody({
                     {recovery}
                   </div>
                 )}
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }} role="group" aria-label={`Report how ${e.title} is affected`}>
-                  <span className="ds-muted" style={{ fontSize: 12 }}>
-                    {mine ? 'Your report:' : 'Report:'}
-                  </span>
-                  {REPORTABLE.map((lvl) => (
-                    <Button
-                      key={lvl}
-                      small
-                      variant={myLevel === lvl ? 'primary' : 'outline'}
-                      aria-pressed={myLevel === lvl}
-                      // The chosen level stays enabled so it reads as selected; choosing it again is a no-op on the server.
-                      disabled={busy}
-                      onClick={() => onReport(e.processId, { level: lvl })}
-                    >
-                      {LEVEL_TEXT[lvl]}
-                    </Button>
-                  ))}
-                  {mine && myLevel !== 'restored' && (
-                    <Button small variant="outline" disabled={busy} onClick={() => onReport(e.processId, { level: 'restored' })}>
-                      {LEVEL_TEXT.restored}
-                    </Button>
-                  )}
-                  {mine && (
-                    <Button small variant="ghost" disabled={busy} onClick={() => onReport(e.processId, { withdrawn: true })}>
-                      Withdraw my report
-                    </Button>
-                  )}
-                </div>
-                {mine && myLevel !== 'restored' && (
+                {!readOnly && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }} role="group" aria-label={`Report how ${e.title} is affected`}>
+                    <span className="ds-muted" style={{ fontSize: 12 }}>
+                      {mine ? 'Your report:' : 'Report:'}
+                    </span>
+                    {REPORTABLE.map((lvl) => (
+                      <Button
+                        key={lvl}
+                        small
+                        variant={myLevel === lvl ? 'primary' : 'outline'}
+                        aria-pressed={myLevel === lvl}
+                        // The chosen level stays enabled so it reads as selected; choosing it again is a no-op on the server.
+                        disabled={busy}
+                        onClick={() => onReport(e.processId, { level: lvl })}
+                      >
+                        {LEVEL_TEXT[lvl]}
+                      </Button>
+                    ))}
+                    {mine && myLevel !== 'restored' && (
+                      <Button small variant="outline" disabled={busy} onClick={() => onReport(e.processId, { level: 'restored' })}>
+                        {LEVEL_TEXT.restored}
+                      </Button>
+                    )}
+                    {mine && (
+                      <Button small variant="ghost" disabled={busy} onClick={() => onReport(e.processId, { withdrawn: true })}>
+                        Withdraw my report
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {!readOnly && mine && myLevel !== 'restored' && (
                   <StartedEarlier
                     title={e.title}
                     busy={busy}
@@ -242,7 +247,7 @@ export function BusinessImpactPanelBody({
           })}
         </ul>
       )}
-      {(data.otherProcesses?.length ?? 0) > 0 && <ReportOther processes={data.otherProcesses!} busy={busy} onReport={onReport} />}
+      {!readOnly && (data.otherProcesses?.length ?? 0) > 0 && <ReportOther processes={data.otherProcesses!} busy={busy} onReport={onReport} />}
       {impact.truncated && impact.omittedCount > 0 && (
         <div className="ds-muted" style={{ fontSize: 12 }}>
           {impact.omittedCount} more not shown.

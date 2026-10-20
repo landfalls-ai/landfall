@@ -35,15 +35,18 @@ import {
   AgentMark,
   Badge,
   Button,
+  InfoTip,
   LinkButton,
   Menu,
   Popover,
   Tooltip,
   type MenuItemSpec,
 } from '../ds';
+import { warRoomHost } from '../host';
 import { href } from '../navigation';
 import { fmtClock, fmtDuration, fmtTime } from '../lib/format';
 import { isEndedStatus } from '../lib/incidentEnd';
+import { READ_ONLY_HINT } from '../lib/readOnly';
 import { useElapsed } from '../lib/useElapsed';
 import { DIAGNOSIS_FOCUS_MAX } from '../api/warroom';
 import type { LifecycleStage } from '../api/incidents';
@@ -342,6 +345,14 @@ export interface WarRoomHeaderProps {
   /** The header's own width in CSS px. Defaults to the room's measured width (`roomWidth`
    * in the warroom store); a test passes one to see a narrower row. */
   width?: number;
+  /**
+   * A viewer who may not write (landfalls-ai/landfall#2408). The state pill's popover leads with a
+   * line that says so, with an InfoTip; Start investigation is not offered; the ⋯ menu keeps only
+   * Connect an assistant, which reads. Defaults to the host's `canWrite === false`. The page
+   * passes `readOnly` to the Resolve, severity, stage and classification controls it hands in as
+   * slots, which stay in view disabled.
+   */
+  readOnly?: boolean;
   /** Open the state pill's popover on first render. For tests and screenshots. */
   statePillDefaultOpen?: boolean;
 }
@@ -400,13 +411,17 @@ export function headerMenuItems({
   onShareIncident,
   onShareAgent,
   onConnectAssistant,
+  readOnly = false,
 }: {
   canRetry: boolean;
   onStart(input?: StartInput): void;
   onShareIncident: () => void;
   onShareAgent: () => void;
   onConnectAssistant: () => void;
+  /** A viewer: nothing that starts a run or mints a link. The connector URL grants nothing by itself and reads only, so it stays. */
+  readOnly?: boolean;
 }): MenuItemSpec[] {
+  if (readOnly) return [{ id: 'connect-assistant', label: 'Connect an assistant', onSelect: onConnectAssistant }];
   const items: MenuItemSpec[] = [];
   if (canRetry) items.push({ id: 'investigate-again', label: 'Investigate again', onSelect: () => onStart() });
   items.push(
@@ -482,8 +497,10 @@ export function WarRoomHeader({
   categorySlot,
   recovered = null,
   width,
+  readOnly,
   statePillDefaultOpen,
 }: WarRoomHeaderProps): React.ReactElement {
+  const isReadOnly = readOnly ?? warRoomHost().canWrite === false;
   const roomWidth = useWarroomStore((s) => s.roomWidth);
   const density: HeaderDensity = headerDensity(width ?? roomWidth);
   const phone = density === 'phone';
@@ -496,8 +513,9 @@ export function WarRoomHeader({
   const name = title?.trim() || null;
   const titleHover = displayId === null ? undefined : [displayId, name, description?.trim() || null].filter(Boolean).join(' · ');
 
-  const canStart = !archived && investigation === 'idle';
-  const canRetry = !archived && (investigation === 'concluded' || investigation === 'gaveup');
+  // A viewer starts nothing: the run is a write, and its button would only fail.
+  const canStart = !isReadOnly && !archived && investigation === 'idle';
+  const canRetry = !isReadOnly && !archived && (investigation === 'concluded' || investigation === 'gaveup');
 
   // The timer is in the row from `full`; narrower, it is the first line of the pill's popover.
   const timer = elapsed !== null ? <Timer elapsed={elapsed} ended={Boolean(endedAt)} openedAt={openedAt} /> : null;
@@ -507,8 +525,16 @@ export function WarRoomHeader({
   // confirmation opens in flow there), so each appears once.
   const resolveInPopover = phone && canStart && Boolean(resolveSlot);
   const popoverBefore =
-    timerInPopover || (phone && selfMonitoring) || resolveInPopover ? (
+    timerInPopover || (phone && selfMonitoring) || resolveInPopover || isReadOnly ? (
       <>
+        {isReadOnly && (
+          <p className="wr-state-note wr-state-readonly" data-testid="state-read-only">
+            <span>Read only</span>
+            <InfoTip label="Why these are off" side="bottom">
+              {READ_ONLY_HINT}
+            </InfoTip>
+          </p>
+        )}
         {timerInPopover && (
           <p className="wr-state-note">
             <span>{endedAt ? 'Open for' : 'Elapsed'}</span> {timer}
@@ -521,7 +547,7 @@ export function WarRoomHeader({
       </>
     ) : undefined;
 
-  const menuItems = headerMenuItems({ canRetry, onStart, onShareIncident, onShareAgent, onConnectAssistant });
+  const menuItems = headerMenuItems({ canRetry, onStart, onShareIncident, onShareAgent, onConnectAssistant, readOnly: isReadOnly });
 
   // Design revision 2026-09-03: the investigation is a BUTTON only when there is
   // something to press. Idle offers the start; a run in progress and a concluded run

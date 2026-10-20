@@ -11,6 +11,7 @@ import { BadRequestException, Controller, ForbiddenException, HttpCode, Param, P
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import type { TimelineEvent } from '@landfall/contracts';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { ClusterInvolvementService } from './cluster-involvement.service';
 import { isAgentIntegrationId, type AgentIntegrationId } from './agent-integrations';
 
@@ -20,7 +21,7 @@ function integrationOf(value: string): AgentIntegrationId {
 }
 
 @Controller('o/:slug/incidents/:incidentId')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class ClusterInvolvementController {
   constructor(private readonly involvement: ClusterInvolvementService) {}

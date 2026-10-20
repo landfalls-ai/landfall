@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { READ_ONLY_HINT } from '../lib/readOnly';
 import { CategoryOverrideControl } from './CategoryOverrideControl';
 
 const noop = (): void => undefined;
@@ -52,5 +53,31 @@ describe('<CategoryOverrideControl layout="list">', () => {
     expect(
       renderToStaticMarkup(<CategoryOverrideControl layout="list" category="app" error="changed by someone else, refreshed" onSetCategory={noop} />),
     ).toContain('changed by someone else, refreshed');
+  });
+});
+
+// landfalls-ai/landfall#2408: a viewer reads the classification and cannot change it.
+describe('<CategoryOverrideControl> read-only', () => {
+  const buttons = (html: string): string[] => html.match(/<button[^>]*>/g) ?? [];
+
+  it('list layout: every choice stays in view, disabled, with the reason', () => {
+    const html = renderToStaticMarkup(<CategoryOverrideControl layout="list" category="app" confirmed onSetCategory={noop} readOnly />);
+    expect(buttons(html)).toHaveLength(3);
+    for (const b of buttons(html)) {
+      expect(b).toContain('disabled=""');
+      expect(b).toContain(`title="${READ_ONLY_HINT}"`);
+    }
+  });
+
+  it('button layout: the Reclassify button is disabled with the reason', () => {
+    const html = renderToStaticMarkup(<CategoryOverrideControl category="app" confirmed onSetCategory={noop} readOnly />);
+    const [button] = buttons(html);
+    expect(button).toContain('disabled=""');
+    expect(button).toContain(`title="${READ_ONLY_HINT}"`);
+  });
+
+  it('a member who may write gets enabled choices', () => {
+    const html = renderToStaticMarkup(<CategoryOverrideControl layout="list" category="app" onSetCategory={noop} />);
+    expect(buttons(html).filter((b) => b.includes('disabled'))).toHaveLength(0);
   });
 });

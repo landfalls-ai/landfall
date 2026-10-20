@@ -6,7 +6,7 @@
 // value) and the `onClick` of the button with a given label is invoked.
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { InfoTip } from '@landfall/warroom-ui';
+import { InfoTip, READ_ONLY_HINT } from '@landfall/warroom-ui';
 
 import {
   BLOCKED_COPY,
@@ -254,5 +254,48 @@ describe('copy and helpers', () => {
 
   it('a section notice appears', () => {
     expect(html(props({ notice: 'The follow-up could not be added: boom' }))).toContain('The follow-up could not be added: boom');
+  });
+});
+
+// landfalls-ai/landfall#2408: the server refuses every follow-up write for a viewer. The list and the room's
+// suggestions read the same; status, owner and Create in Jira stay in view, disabled with the reason; Edit, Drop,
+// Accept, Dismiss and the add form are not drawn.
+describe('FollowUpsView for a viewer', () => {
+  const withBoth = (over: Partial<FollowUpsViewProps> = {}): FollowUpsViewProps =>
+    props({ data: list({ candidates: [CANDIDATE] }), ...over });
+  const tags = (markup: string, tag: string): string[] => markup.match(new RegExp(`<${tag}(?:\\s[^>]*)?>`, 'g')) ?? [];
+
+  it('keeps the list and the suggestions readable, disables what stays, and draws no write control', () => {
+    const viewer = html(withBoth({ readOnly: true }));
+    expect(viewer).toContain('Raise the connection pool limit');
+    expect(viewer).toContain('Added by Dana Ops');
+    expect(viewer).toContain('Sam Rivera');
+    expect(viewer).toContain('Suggested by the room');
+    expect(viewer).toContain('Add a saturation alert');
+    for (const gone of ['>Edit<', '>Drop<', '>Accept<', '>Dismiss<', 'Add a follow-up', 'type="submit"']) {
+      expect(viewer).not.toContain(gone);
+    }
+    // Status and Owner: in view, disabled, with the reason.
+    const selects = tags(viewer, 'select');
+    expect(selects).toHaveLength(2);
+    for (const select of selects) {
+      expect(select).toContain('disabled=""');
+      expect(select).toContain(`title="${READ_ONLY_HINT}"`);
+    }
+    // Create in Jira: in view, disabled, with the reason, even though pushing is otherwise allowed.
+    const jira = tags(viewer, 'button').find((b) => b.includes(`title="${READ_ONLY_HINT}"`)) ?? '';
+    expect(viewer).toContain('Create in Jira');
+    expect(jira).toContain('disabled=""');
+    expect(viewer).toContain('data-testid="followups-read-only"');
+  });
+
+  it('a responder gets every one of those controls, so the viewer case means something', () => {
+    const writer = html(withBoth());
+    for (const present of ['>Edit<', '>Drop<', '>Accept<', '>Dismiss<', 'Add a follow-up', 'Create in Jira']) {
+      expect(writer).toContain(present);
+    }
+    for (const select of tags(writer, 'select')) expect(select).not.toContain('disabled');
+    expect(writer).not.toContain(READ_ONLY_HINT);
+    expect(writer).not.toContain('followups-read-only');
   });
 });

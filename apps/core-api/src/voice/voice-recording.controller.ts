@@ -7,6 +7,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Res, UseGua
 import { Throttle } from '@nestjs/throttler';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { type AudioChunkInput, VoiceRecordingService } from './voice-recording.service';
 
 /** The minimal HTTP-response surface the chunk-fetch endpoint needs (mirrors ArtifactsController). */
@@ -17,7 +18,7 @@ interface HttpResponse {
 }
 
 @Controller('o/:slug/incidents/:incidentId/voice')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class VoiceRecordingController {
   constructor(private readonly recordings: VoiceRecordingService) {}

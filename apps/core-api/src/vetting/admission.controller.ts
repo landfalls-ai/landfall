@@ -27,6 +27,7 @@ import { AdminAdmitBodySchema, type AdminAdmitBody } from '@landfall/contracts';
 import type { ProvenanceRef } from '@landfall/vetting';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { AdmissionService } from './admission.service';
 import { VerificationService } from './verification.service';
 
@@ -51,7 +52,7 @@ interface AutonomousModeEnableBody { reason?: string; agentInstanceId?: string }
 interface AutonomousModeDisableBody { agentInstanceId?: string }
 
 @Controller('o/:slug/incidents/:incidentId/claims')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class AdmissionController {
   constructor(

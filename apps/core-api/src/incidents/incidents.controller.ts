@@ -38,6 +38,7 @@ import {
   SessionAuthGuard,
   type SessionRequest,
 } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { decodeCursor } from './incident-cursor';
 import { IncidentsService, type IncidentView } from './incidents.service';
 import {
@@ -63,7 +64,7 @@ const DEFAULT_PAGE_SIZE = 50;
  * (tenant resolved from the `:slug` param). Any org member may work an incident.
  */
 @Controller('o/:slug/incidents')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class IncidentsController {
   private readonly logger = new Logger(IncidentsController.name);

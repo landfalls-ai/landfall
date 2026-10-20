@@ -81,9 +81,12 @@ const ABOUT_THE_DEMO =
 export function GuidedDemoStrip({
   slug,
   demo,
+  readOnly = false,
 }: {
   slug: string;
   demo: GuidedDemo;
+  /** A viewer cannot start a demo, so the first-run offer is not shown. A demo in progress still links to its room, which they can read. */
+  readOnly?: boolean;
 }): React.ReactElement | null {
   const { state } = demo;
   if (state.kind === 'in-progress') {
@@ -99,7 +102,7 @@ export function GuidedDemoStrip({
       </div>
     );
   }
-  if (state.kind === 'first-run') {
+  if (state.kind === 'first-run' && !readOnly) {
     return (
       <div className="od-demo-strip" data-testid="guided-demo-strip">
         <span className="od-demo-strip-title">Guided demo</span>

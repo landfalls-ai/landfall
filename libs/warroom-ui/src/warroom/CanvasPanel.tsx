@@ -342,8 +342,9 @@ interface CanvasPanelProps {
   /**
    * 20260921-190000: force the read-only branch (a test seam, the exact shape
    * `RoomBar`/`RoomPanel` already use) — omitted, this falls back to
-   * `warRoomHost().canWrite === false`. Gates the new Share control, the
-   * panel's first write affordance to consult `canWrite` at all.
+   * `warRoomHost().canWrite === false`. Gates Share arrangement, pin and unpin,
+   * "Investigate again" and Mark applied: every control here that writes. A
+   * viewer's own wall edits (hide, show, move) are local and stay.
    */
   readOnly?: boolean;
 }
@@ -619,7 +620,8 @@ export function CanvasPanel({
   // then on, so the next share is offered rather than applied over it
   // (`layoutAdoption.ts`'s `afterWallEdit`).
   const pinFor = (w: WidgetVM): { pinned: boolean; onPin?: () => void; onUnpin?: () => void } | undefined => {
-    if (w.sourceSeq == null) return undefined;
+    // Pinning is a `widget.pinned` event on the shared timeline: a write, so a viewer is not offered it.
+    if (w.sourceSeq == null || isReadOnly) return undefined;
     const seq = w.sourceSeq;
     if (w.pinned) {
       return onUnpin
@@ -855,7 +857,7 @@ export function CanvasPanel({
                   ) : (
                     <div className="wr-wall-empty-title">No widgets yet. {AGENT_NAME} adds them as it works.</div>
                   )}
-                  {investigation === 'idle' && !archived && startInEmptyState && (
+                  {investigation === 'idle' && !archived && !isReadOnly && startInEmptyState && (
                     <div className="wr-wall-empty-cta">
                       <StartInvestigation onStart={onStart} variant="primary" label="▶ Start investigation" defaultOpen />
                       {startError && (
@@ -880,7 +882,7 @@ export function CanvasPanel({
                       <div className="wr-wall-empty-status">
                         Investigation ended. No root cause found.
                       </div>
-                      <StartInvestigation onStart={onStart} variant="outline" label="↻ Investigate again" />
+                      {!isReadOnly && <StartInvestigation onStart={onStart} variant="outline" label="↻ Investigate again" />}
                     </div>
                   )}
                 </div>

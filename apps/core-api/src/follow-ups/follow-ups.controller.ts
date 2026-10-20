@@ -31,6 +31,7 @@ import {
 } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { FollowUpsService } from './follow-ups.service';
 
 /** The member behind a write. Refuses an edge/guest session. */
@@ -40,7 +41,7 @@ function memberOf(req: SessionRequest): string {
 }
 
 @Controller('o/:slug/incidents/:incidentId/follow-ups')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class FollowUpsController {
   constructor(private readonly followUps: FollowUpsService) {}

@@ -14,13 +14,14 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { exportPostmortem, getPostmortem, savePostmortem, type Postmortem } from '../api';
-import { AgentMark, Badge, Button, Card, InfoTip, SectionLabel, Tooltip, Well } from '@landfall/warroom-ui';
+import { AgentMark, Badge, Button, Card, InfoTip, READ_ONLY_HINT, SectionLabel, Tooltip, Well } from '@landfall/warroom-ui';
 import { FindingText, isRichFinding } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { participantName } from '@landfall/warroom-ui';
 import { groupParticipantsByHuman } from '../lib/groupParticipants';
 import { friendlyTime } from '../lib/friendlyTime';
 import { mainContextStateLabel } from '../lib/plainLabels';
+import { useMyRole } from '../hooks/useMyRole';
 import { useViewOnce } from '../hooks/useViewOnce';
 import { LearningReviewSection } from '../features/grandbo/LearningReviewSection';
 import { FollowUpsSection } from '../features/follow-ups/FollowUpsSection';
@@ -944,6 +945,9 @@ export function PostmortemPage({
   incident: string;
 }): React.ReactElement {
   const queryClient = useQueryClient();
+  // A viewer reads the record and saves or shares nothing: the server refuses both
+  // (landfalls-ai/landfall#2408). The two buttons stay in view, disabled, with the reason.
+  const { isReadOnly: readOnly } = useMyRole(slug);
   const { data: post } = useQuery({
     queryKey: ['postmortem', slug, incident],
     queryFn: () => getPostmortem(slug, incident),
@@ -975,12 +979,29 @@ export function PostmortemPage({
         <>
           {/* The label says what happens: a copy of the record goes into the room, where everyone there sees it. */}
           <Tooltip content="Share a copy of this record into the room as a file">
-            <Button small onClick={() => exportFile.mutate()} disabled={!post} busy={exportFile.isPending}>
+            <Button
+              small
+              onClick={() => {
+                if (!readOnly) exportFile.mutate();
+              }}
+              disabled={readOnly || !post}
+              title={readOnly ? READ_ONLY_HINT : undefined}
+              busy={exportFile.isPending}
+            >
               {exportFile.isSuccess ? '✓ Shared to room' : exportFile.isPending ? 'Sharing…' : 'Share to room'}
             </Button>
           </Tooltip>
           <Badge tone="accent">Draft</Badge>
-          <Button variant="primary" small onClick={() => save.mutate()} busy={save.isPending}>
+          <Button
+            variant="primary"
+            small
+            onClick={() => {
+              if (!readOnly) save.mutate();
+            }}
+            disabled={readOnly}
+            title={readOnly ? READ_ONLY_HINT : undefined}
+            busy={save.isPending}
+          >
             {save.isSuccess ? '✓ Draft saved' : save.isPending ? 'Saving…' : 'Save draft'}
           </Button>
         </>

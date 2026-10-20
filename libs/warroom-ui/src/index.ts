@@ -63,6 +63,7 @@ export * from './lib/format';
 export * from './lib/incidentEnd';
 export * from './lib/sourceMeta';
 export * from './lib/incidentCategoryLabel';
+export * from './lib/readOnly';
 export * from './lib/severity';
 export * from './lib/useElapsed';
 

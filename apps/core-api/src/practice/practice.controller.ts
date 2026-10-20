@@ -18,10 +18,11 @@ import {
 } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { PracticeRunsService } from './practice-runs.service';
 
 @Controller('o/:slug/practice')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class PracticeController {
   constructor(private readonly runs: PracticeRunsService) {}

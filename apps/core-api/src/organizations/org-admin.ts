@@ -13,8 +13,20 @@
 import { ForbiddenException } from '@nestjs/common';
 import { withTenant, type PrismaService } from '@landfall/persistence';
 import type { AuditService } from '@landfall/observability';
+import type { SessionUser } from '../onboarding/session-auth.guard';
 
 export const ADMIN_ROLE_KEYS = new Set(['owner', 'admin']);
+
+/**
+ * Role keys that read everything a member reads and write nothing on an
+ * incident (issue #2408, specs/20261020-viewer-read-only). Enforced by
+ * `ReadOnlyRoleGuard`, from the stored membership role. The authorization
+ * model collapses every non-admin role into `member`, so this is the one place
+ * the difference between a viewer and a responder is read.
+ */
+export const READ_ONLY_ROLE_KEYS = new Set(['viewer']);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function isOrgAdmin(prisma: PrismaService, tenantId: string, userId: string): Promise<boolean> {
   const membership = await withTenant(prisma, tenantId, (tx) =>
@@ -25,6 +37,57 @@ export async function isOrgAdmin(prisma: PrismaService, tenantId: string, userId
   );
   const roleKey = membership?.role?.key;
   return membership?.status === 'active' && roleKey !== undefined && ADMIN_ROLE_KEYS.has(roleKey);
+}
+
+/**
+ * The `User.id` a session speaks for, or `null` when it speaks for no user row.
+ *
+ * Two branches, the same split `MeService.resolveUserId` makes. A Keycloak
+ * subject is external: it is resolved only through its identity row (provider
+ * and subject together) and is never compared with a primary key. Any other
+ * issuer (native, tenant OIDC, API key, and the edge session a share link
+ * mints) is a credential Landfall minted, and its `sub` is already the
+ * `User.id`. A guest session's subject is `guest:<uuid>`, which names no user:
+ * it resolves to `null` without a query.
+ *
+ * A database error is not caught. A lookup that fails must not read as "this
+ * person has no role", because the caller turns "no role" into "allowed".
+ */
+export async function resolveSessionUserId(
+  prisma: PrismaService,
+  user: Pick<SessionUser, 'sub' | 'issuer'>,
+): Promise<string | null> {
+  if (user.issuer === 'keycloak') {
+    const identity = await prisma.userIdentity.findFirst({
+      where: { provider: 'keycloak', subject: user.sub },
+      select: { userId: true },
+    });
+    return identity?.userId ?? null;
+  }
+  return UUID_RE.test(user.sub) ? user.sub : null;
+}
+
+/**
+ * The key of the caller's stored role in `tenantId` (`owner`, `admin`,
+ * `responder`, `viewer`, ...), or `null` when the caller has no membership
+ * there or the membership carries no role. A guest has no membership, so a
+ * guest resolves to `null`; callers that restrict a role refuse only on a
+ * match and let `null` through.
+ */
+export async function resolveMemberRoleKey(
+  prisma: PrismaService,
+  tenantId: string,
+  user: Pick<SessionUser, 'sub' | 'issuer'>,
+): Promise<string | null> {
+  const userId = await resolveSessionUserId(prisma, user);
+  if (!userId) return null;
+  const membership = await withTenant(prisma, tenantId, (tx) =>
+    tx.membership.findUnique({
+      where: { tenantId_userId: { tenantId, userId } },
+      include: { role: { select: { key: true } } },
+    }),
+  );
+  return membership?.role?.key ?? null;
 }
 
 /**

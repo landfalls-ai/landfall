@@ -13,12 +13,15 @@
 import React from 'react';
 import { Button } from '../ds';
 import { incidentCategoryLabel, INCIDENT_CATEGORY_OPTIONS } from '../lib/incidentCategoryLabel';
+import { READ_ONLY_HINT } from '../lib/readOnly';
 
 export interface CategoryOverrideControlProps {
   category: string | null;
   confirmed?: boolean;
   /** #1132-style: an archived (finished demo) room offers no control. */
   archived?: boolean;
+  /** A viewer who may not write: the choices stay in view, disabled, and say why. */
+  readOnly?: boolean;
   pending?: boolean;
   /** Already a human sentence (409 → "changed by someone else, refreshed"). */
   error?: string | null;
@@ -36,6 +39,7 @@ export function CategoryOverrideControl({
   category,
   confirmed = false,
   archived = false,
+  readOnly = false,
   pending = false,
   error,
   onSetCategory,
@@ -62,7 +66,8 @@ export function CategoryOverrideControl({
             key={option}
             type="button"
             className="wr-pick"
-            disabled={pending}
+            disabled={readOnly || pending}
+            title={readOnly ? READ_ONLY_HINT : undefined}
             aria-current={option === category ? 'true' : undefined}
             onClick={() => onSetCategory(option)}
           >
@@ -86,10 +91,11 @@ export function CategoryOverrideControl({
         variant="outline"
         small={compact}
         busy={pending}
+        disabled={readOnly}
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Confirm or change this incident's classification"
+        title={readOnly ? READ_ONLY_HINT : "Confirm or change this incident's classification"}
       >
         {pending ? 'Saving…' : buttonLabel}
       </Button>

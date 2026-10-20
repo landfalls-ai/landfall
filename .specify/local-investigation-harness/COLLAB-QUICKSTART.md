@@ -78,7 +78,7 @@ and, with a users file, against a deployed one.
    | `admin-switch` | alice flips "Admins may admit items directly" off, adam tries | `admin-admit-refused-when-off` | the admit is refused 409 "Direct admission by admins is off..." and the claim stays waiting; with the switch back on the same admit by the same person works (so the refusal was the switch); the setting is restored in a `finally` and a failed restore fails the check |
    | `responder-cannot-admit` | carol (responder) | `responder-admit-refused` | `POST .../admit` and the older `POST .../override {admit}` are both refused 403, a control read with the same token is 200, the finding stays waiting |
    | `viewer` | vic (viewer) | `viewer-reads` | vic reads the timeline (with `incident.opened`), the claims and the catch-up brief |
-   | `viewer-writes` | vic | `viewer-writes-refused` | a chat message, a share-link mint, a direct admit and a `status.changed` are each refused (401 or 403). **This fails today**: the product gives a viewer the `member` relation and only the admit route asks for `admin`, so the shortfall reads like `chat.message 201, share-link 201, admit 403, status.changed 201`. That is the finding, not a harness bug; `--skip=viewer-writes` keeps a loop green until viewers are gated. The status written is `investigating`, so a write that lands does not close the room |
+   | `viewer-writes` | vic | `viewer-writes-refused` | a chat message, a share-link mint, a direct admit and a `status.changed` are each refused (401 or 403). A viewer is read-only since 2026-10-20 (landfalls-ai/landfall#2408), so this passes and is expected green. A red check here is a regression in the product, and the shortfall would read like `chat.message 201, share-link 201, ...`; do not skip the play. The status written is `investigating`, so a write that lands does not close the room |
    | `human-only-events` | bob's agent credential (an incident-scoped edge token) | `agent-human-only-refused` | `status.changed`, `context.attached` and `steer.recorded` are each refused 403 `human-only event type`, the same token reads the timeline (control), and nothing carrying the probe landed |
    | `tenant-isolation` | zed (owner of `loop-other`) | `outsider-sees-nothing` | every read of this room (incidents list, state, timeline, claims, artifacts, catch-up, postmortem, learning, memory summary and entries, postmortems, members) and a chat write are non-2xx and name neither the incident id nor a marker that is verifiably in the room; zed's own org answers 200. The product answers 401 here: a session is pinned to one organization |
    | `api-key` | alice's personal API key | `api-key-reads`, `api-key-appends-chat` | the key (`Authorization: Bearer lf_key_...`, a `member` principal pinned to the org) reads the timeline and appends a chat message that shows on it; it is revoked in a `finally` and the revoked key then answers 401 |
@@ -251,11 +251,12 @@ Environment: `CORE_API_BASE_URL` (default `http://localhost:3001`), `MAILHOG_API
 - **"the finding never landed on the raw timeline"**: the agent's background bridge did
   not publish. The spool is under `agents/<label>/state/landfall/spool/`; the process's
   stderr is in the harness log.
-- **`viewer-writes-refused` failed with `chat.message 201, share-link 201, ...`**: the
-  product lets a viewer write. Authorization is `organization#admin` versus
-  `organization#member` (`deploy/docker/openfga/authorization-model.fga`) and no incident
-  route asks for more than `member` except the direct admit, so this is the product's
-  state and not a flake. Skip the play (`--skip=viewer-writes`) until viewers are gated.
+- **`viewer-writes-refused` failed with `chat.message 201, share-link 201, ...`**: a viewer
+  can write again, which is a regression: a viewer has been read-only since 2026-10-20
+  (landfall#2408), so every incident write answers 403 to it. Do not skip the play. First
+  check that the person is still a `viewer` in this org (the role is fixed at invite time, and
+  `deploy/docker/openfga/authorization-model.fga` maps every role but owner and admin to
+  `organization#member`), then find the write route that accepted the call and fix the product.
 - **`admin-admit-audited` failed on "no allowed POST ... on the org audit log"**: the
   audit row is written after the response, so the play polls for 15 s; a longer gap means
   the audit store is behind or the interceptor did not run for that request.

@@ -15,6 +15,7 @@ import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { ContextAttachedPayloadSchema, type TimelineEvent } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { RoomContextService, type AttachContextBody, type RoomSources } from './room-context.service';
 
 /** The attachments body: `ContextAttachedPayloadSchema` minus `displayName`.
@@ -30,7 +31,7 @@ const AttachContextBodySchema = ContextAttachedPayloadSchema.transform((parsed):
 const AttachedSeqSchema = z.coerce.number().int().nonnegative();
 
 @Controller('o/:slug/incidents/:incidentId/context')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class RoomContextController {
   constructor(private readonly context: RoomContextService) {}

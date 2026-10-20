@@ -8,6 +8,9 @@
 // organization without the demo sees no trace of it (FR-030). `status` is a
 // 200 either way, so the question itself is quiet (review finding 12).
 //
+// A viewer is offered neither answer: starting a run is a write the server
+// refuses for them, so the status is not even read (landfalls-ai/landfall#2408).
+//
 // The Incidents page asks for this twice: for its header (`placement:
 // 'header'`, the quiet "Demo" button, which also owns the catalog dialog) and
 // for its empty state (`placement: 'empty'`, a sentence that points at the
@@ -15,6 +18,7 @@
 import React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, StatusDot } from '@landfall/warroom-ui';
+import { useMyRole } from '../../app/useMyRole';
 import { getPracticeStatus, type PracticeStatus, type RunView } from './api';
 import { orgIncidentsKey, practiceStatusKey } from './keys';
 import { PracticeCatalogDialog } from './PracticeCatalogDialog';
@@ -29,9 +33,11 @@ export function PracticeDemoButton({
   placement?: 'header' | 'empty';
 }): React.ReactElement | null {
   const queryClient = useQueryClient();
+  const role = useMyRole(slug);
   const statusQuery = useQuery({
     queryKey: practiceStatusKey(slug),
     queryFn: () => getPracticeStatus(slug),
+    enabled: !role.isReadOnly,
     // Once per page view: no polling, no retry, no refetch on focus.
     retry: false,
     staleTime: 30_000,
@@ -41,7 +47,7 @@ export function PracticeDemoButton({
   const demo = useDemoParam();
 
   const status = statusQuery.data;
-  if (!status || !status.enabled) return null;
+  if (role.isReadOnly || !status || !status.enabled) return null;
   const current = status.current;
 
   const onRunChange = (run: RunView | null): void => {

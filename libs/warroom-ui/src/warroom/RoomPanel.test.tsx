@@ -15,6 +15,7 @@ import type { IncidentEvent } from '../api/incidents';
 import type { Activity, Presence } from '../api/warroom';
 import { appendSteerAfter, firstRoomError, replyTargetFor, steerPayload, tokenSubjectOf, RoomPanel } from './RoomPanel';
 import { foldChat } from './ChatStream';
+import { VIEWER_NOTICE } from '../lib/readOnly';
 
 // The real fold, counted: the panel and the stream must not each run it (Phase 2 review, finding 12).
 jest.mock('./ChatStream', () => {
@@ -273,5 +274,55 @@ describe('RoomPanel: the chat is folded once', () => {
     expect(pinned).toContain('room-bar-search-open');
     // The same room without the attachment draws neither the search nor anything else new.
     expect(renderRoom([{ seq: 0, type: 'incident.opened', payload: { displayName: 'Me' } }])).not.toContain('room-bar-search-open');
+  });
+});
+
+// landfalls-ai/landfall#2408: a viewer reads the whole room and writes nothing in it. The page passes
+// `readOnly`; the panel shows no message box, no reaction or reply, and says why in one line.
+describe('RoomPanel for a viewer who may not write', () => {
+  const chat: IncidentEvent[] = [
+    { seq: 0, type: 'incident.opened', payload: {} },
+    { seq: 1, type: 'chat.message', actorType: 'human', actorId: 'u1', payload: { text: 'checkout is returning 5xx', displayName: 'Dana' } },
+  ];
+  const renderPanel = (readOnly: boolean): string =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <RoomPanel
+          slug="acme"
+          incident="inc-1"
+          events={chat}
+          presence={[]}
+          summary={[]}
+          investigation="idle"
+          onSend={() => undefined}
+          sending={false}
+          readOnly={readOnly}
+          shareActions={{ onShareIncident: () => undefined, onShareAgent: () => undefined, onConnectAssistant: () => undefined }}
+        />
+      </QueryClientProvider>,
+    );
+
+  it('shows the conversation and no message box, reaction, reply or flag', () => {
+    const html = renderPanel(true);
+    expect(html).toContain('checkout is returning 5xx');
+    for (const control of ['wr-composer', 'wr-react-btn', 'wr-reply-btn', 'wr-flag-btn', 'wr-composer-stack']) {
+      expect(html).not.toContain(control);
+    }
+  });
+
+  it('says once, where the message box would be, that they are reading as a viewer', () => {
+    const html = renderPanel(true);
+    expect(html).toContain('data-testid="viewer-notice"');
+    expect(html).toContain(VIEWER_NOTICE);
+    expect(html.split(VIEWER_NOTICE)).toHaveLength(2);
+    expect(html.indexOf('checkout is returning 5xx')).toBeLessThan(html.indexOf('viewer-notice'));
+  });
+
+  it('a member who may write gets the message box and no notice, so the viewer case means something', () => {
+    const html = renderPanel(false);
+    expect(html).toContain('wr-composer');
+    expect(html).toContain('wr-reply-btn');
+    expect(html).not.toContain('viewer-notice');
+    expect(html).not.toContain(VIEWER_NOTICE);
   });
 });

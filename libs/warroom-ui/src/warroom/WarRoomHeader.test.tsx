@@ -5,6 +5,12 @@
 // pure `headerMenuItems`.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DIAGNOSIS_FOCUS_MAX } from '../api/warroom';
+import { configureWarRoomUi, warRoomHost } from '../host';
+import { READ_ONLY_HINT } from '../lib/readOnly';
+import { CategoryOverrideControl } from './CategoryOverrideControl';
+import { ResolveControl } from './ResolveControl';
+import { SeverityControl } from './SeverityControl';
+import { StageControl } from './StageControl';
 import {
   START_FOCUS_PLACEHOLDER,
   StartInvestigation,
@@ -613,5 +619,99 @@ describe('WarRoomHeader stylesheet (FR-011, FR-014)', () => {
     // The tight row shows the icon and hides the word from the eye only.
     expect(sheet).toMatch(/\.wr-header\[data-tight='true'\] \.wr-act-icon\s*\{\s*display:\s*inline/);
     expect(sheet).toMatch(/\.wr-header\[data-tight='true'\] \.wr-act-label\s*\{[^}]*clip:/);
+  });
+});
+
+// landfalls-ai/landfall#2408: a viewer reads the room header and changes nothing in it. The state
+// controls stay in view disabled (see their own tests); this is what the header itself does.
+describe('WarRoomHeader for a viewer who may not write', () => {
+  const noop = (): void => undefined;
+  const controls = {
+    severitySlot: <SeverityControl layout="list" severity="sev2" onSetSeverity={noop} readOnly />,
+    stageSlot: <StageControl layout="list" stage="triggered" onAdvance={noop} readOnly />,
+    categorySlot: <CategoryOverrideControl layout="list" category="app" confirmed onSetCategory={noop} readOnly />,
+    resolveSlot: <ResolveControl status="open" onResolve={noop} onReopen={noop} readOnly />,
+  };
+  const open = (readOnly: boolean) =>
+    renderToStaticMarkup(<WarRoomHeader {...baseProps} {...controls} readOnly={readOnly} severity="sev2" status="open" stage="triggered" statePillDefaultOpen />);
+  const buttons = (html: string): string[] => html.match(/<button[^>]*>/g) ?? [];
+
+  it('offers no Start investigation, even in an idle room', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} readOnly />);
+    expect(html).not.toContain('Start investigation');
+    expect(html).not.toContain('wr-start');
+  });
+
+  it('a member who may write still gets Start investigation', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} readOnly={false} />);
+    expect(html).toContain('Start investigation');
+  });
+
+  it('keeps only Connect an assistant in the menu: no Share, no Share with agent, no Investigate again', () => {
+    const items = headerMenuItems({
+      canRetry: true,
+      onStart: noop,
+      onShareIncident: noop,
+      onShareAgent: noop,
+      onConnectAssistant: noop,
+      readOnly: true,
+    });
+    expect(items.map((i) => i.label)).toEqual(['Connect an assistant']);
+    const writer = headerMenuItems({ canRetry: true, onStart: noop, onShareIncident: noop, onShareAgent: noop, onConnectAssistant: noop });
+    expect(writer.map((i) => i.label)).toEqual(['Investigate again', 'Share', 'Share with agent', 'Connect an assistant']);
+  });
+
+  it('offers no Investigate again after a run, since the menu is the only place it was', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} readOnly investigation="gaveup" />);
+    expect(html).not.toContain('Investigate again');
+  });
+
+  it('leads the state popover with a read-only line and an InfoTip that says why', () => {
+    const html = open(true);
+    expect(html).toContain('data-testid="state-read-only"');
+    expect(html).toContain('Read only');
+    expect(html).toContain('aria-label="Why these are off"');
+    expect(html.indexOf('state-read-only')).toBeLessThan(html.indexOf('Incident severity'));
+  });
+
+  it('shows severity, stage, classification and Resolve disabled, each with the reason', () => {
+    const html = open(true);
+    // 4 severity levels, 4 stages, 3 classes, the Resolve button; the pill, the InfoTip and the menu are not controls.
+    const disabled = buttons(html).filter((b) => b.includes('disabled=""'));
+    expect(disabled).toHaveLength(12);
+    for (const b of disabled) expect(b).toContain(`title="${READ_ONLY_HINT}"`);
+    // Nothing the person could press that changes the room.
+    const enabled = buttons(html).filter((b) => !b.includes('disabled=""'));
+    for (const b of enabled) {
+      expect(b).not.toContain('wr-pick');
+      expect(b).not.toContain('Mark this incident resolved');
+    }
+  });
+
+  it('a member who may write has no read-only line and enabled controls', () => {
+    const html = renderToStaticMarkup(
+      <WarRoomHeader
+        {...baseProps}
+        severity="sev2"
+        status="open"
+        stage="triggered"
+        statePillDefaultOpen
+        severitySlot={<SeverityControl layout="list" severity="sev2" onSetSeverity={noop} />}
+        resolveSlot={<ResolveControl status="open" onResolve={noop} onReopen={noop} />}
+      />,
+    );
+    expect(html).not.toContain('state-read-only');
+    expect(html).not.toContain(READ_ONLY_HINT);
+  });
+
+  it('with no prop it follows the host: canWrite false reads as read only', () => {
+    const host = warRoomHost();
+    configureWarRoomUi({ ...host, canWrite: false });
+    try {
+      expect(renderToStaticMarkup(<WarRoomHeader {...baseProps} />)).not.toContain('Start investigation');
+    } finally {
+      configureWarRoomUi(host);
+    }
+    expect(renderToStaticMarkup(<WarRoomHeader {...baseProps} />)).toContain('Start investigation');
   });
 });

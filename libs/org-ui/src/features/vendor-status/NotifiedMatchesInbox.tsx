@@ -9,6 +9,7 @@
 import React from 'react';
 import { Badge, Button, SectionLabel } from '@landfall/warroom-ui';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
+import { useMyRole } from '../../hooks/useMyRole';
 import { useVendorStatusMatches } from './useVendorStatus';
 import type { VendorStatusMatchView } from '../../api';
 
@@ -16,10 +17,13 @@ export function NeedsAttentionList({
   matches,
   declaring,
   onDeclare,
+  readOnly = false,
 }: {
   matches: VendorStatusMatchView[];
   declaring: boolean;
   onDeclare: (matchId: string) => void;
+  /** A viewer reads the notification and declares nothing (landfalls-ai/landfall#2408). */
+  readOnly?: boolean;
 }): React.ReactElement | null {
   if (matches.length === 0) return null;
   return (
@@ -51,9 +55,11 @@ export function NeedsAttentionList({
               </div>
             </div>
             {/* FR-012: one action. In flight it is busy (keeps its look, refuses a second press), not unavailable. */}
-            <Button variant="outline" small busy={declaring} onClick={() => onDeclare(m.id)}>
-              Declare incident
-            </Button>
+            {!readOnly && (
+              <Button variant="outline" small busy={declaring} onClick={() => onDeclare(m.id)}>
+                Declare incident
+              </Button>
+            )}
           </li>
         ))}
       </ul>
@@ -63,10 +69,11 @@ export function NeedsAttentionList({
 
 export function NotifiedMatchesInbox({ slug }: { slug: string }): React.ReactElement | null {
   const { matches, isLoading, error, declare, declaring } = useVendorStatusMatches(slug);
+  const role = useMyRole(slug);
 
   if (error) {
     return <ApiErrorNotice error={error} fallback="Could not load vendor status notifications." what="vendor status notifications" />;
   }
   if (isLoading) return <SkeletonLines count={2} />;
-  return <NeedsAttentionList matches={matches} declaring={declaring} onDeclare={(id) => void declare(id)} />;
+  return <NeedsAttentionList matches={matches} declaring={declaring} onDeclare={(id) => void declare(id)} readOnly={role.isReadOnly} />;
 }

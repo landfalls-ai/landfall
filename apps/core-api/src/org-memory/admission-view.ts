@@ -10,6 +10,7 @@
 // retired by the other.
 import { projectClaims, projectVetting, type Claim, type VettingEvent } from '@landfall/vetting';
 import type { AdmissionService } from '../vetting/admission.service';
+import type { AdmittedOnlyOptions } from '../vetting/context-filter';
 import { verifiedSeqsOf } from './claim-mapping';
 
 export interface AdmissionView {
@@ -18,6 +19,15 @@ export interface AdmissionView {
   admittedSeqs: Set<number>;
   quarantinedSeqs: Set<number>;
   verifiedSeqs: Set<number>;
+  /**
+   * The options every model-facing read hands `agentVisible` (`policy`,
+   * `gateEnabled`, `gateEnabledAt`, `now`), built from the same gate and the
+   * same instant as the projection above. The learning pass shows its model
+   * `agentVisible(timeline, undefined, view.agentVisibleOptions)`, the same
+   * rows an ownerless agent would be given, so what the model reads and what
+   * counts as admitted cannot disagree.
+   */
+  agentVisibleOptions: AdmittedOnlyOptions;
   /**
    * Whether a finding a belief rested on is no longer in the main context:
    * quarantined, or a known claim that is not admitted and was not verified
@@ -51,11 +61,12 @@ export async function projectAdmission(
   const gate: GateLike =
     onGateFailure === 'throw' ? await admission.effectiveGate(slug) : await admission.effectiveGate(slug).catch(() => ({ gateEnabled: false }) as GateLike);
   const vetting = projectVetting(events as unknown as VettingEvent[]);
+  const now = new Date().toISOString();
   const projection = projectClaims(events as unknown as VettingEvent[], {
     ...(gate.policy ? { policy: gate.policy as never } : {}),
     gateEnabled: gate.gateEnabled,
     ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
-    now: new Date().toISOString(),
+    now,
   });
   const admittedSeqs = new Set(projection.admittedSeqs);
   const quarantinedSeqs = new Set(vetting.quarantinedSeqs);
@@ -67,6 +78,12 @@ export async function projectAdmission(
     admittedSeqs,
     quarantinedSeqs,
     verifiedSeqs,
+    agentVisibleOptions: {
+      ...(gate.policy ? { policy: gate.policy as never } : {}),
+      gateEnabled: gate.gateEnabled,
+      ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      now,
+    },
     isLost: (seq) => {
       if (quarantinedSeqs.has(seq)) return true;
       if (verifiedSeqs.has(seq)) return false;

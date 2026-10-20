@@ -46,6 +46,7 @@ import { tokenSubject } from '../lib/tokenSubject';
 import { incidentEndedAt, isEndedStatus } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
 import { navigate } from '../app/navigate';
+import { useMyRole } from '../app/useMyRole';
 import { projectInvestigators, speakerToHumanActorId } from '@landfall/warroom-ui';
 import { pinnedWidgetSeqs } from '@landfall/warroom-ui';
 import { ResolveControl } from '@landfall/warroom-ui';
@@ -116,6 +117,10 @@ export function WarRoomPage({
   docPage?: React.ReactNode;
 }): React.ReactElement {
   const events = useIncidentEvents(slug, incident);
+  // landfalls-ai/landfall#2408: a member whose role is `viewer` reads the whole room and the server
+  // refuses every write in it. `readOnly` is also true while the role is still being read, so a
+  // viewer never sees a composer or a button that then goes away. Everything below that writes takes it.
+  const { isReadOnly: readOnly } = useMyRole(slug);
   const [docTrailingSlot, setDocTrailingSlot] = React.useState<HTMLSpanElement | null>(null);
   // Feature 102 (FR-011). One of only two war-room facts the browser still
   // owns: opening a room is a READ, and a read leaves no timeline event for the
@@ -491,7 +496,9 @@ export function WarRoomPage({
   const investigation: 'idle' | 'running' | 'concluded' | 'gaveup' = concludedButContradicted
     ? 'running'
     : rawInvestigation;
-  const onStart = (input?: StartInput): void => startMutation.mutate(input);
+  const onStart = (input?: StartInput): void => {
+    if (!readOnly) startMutation.mutate(input);
+  };
   // #1031: the server refuses a manual start for a guided demo whose
   // dual-connection gate isn't satisfied yet (already a human sentence).
   const startError = startMutation.isError ? (startMutation.error as Error).message : null;
@@ -544,6 +551,7 @@ export function WarRoomPage({
           proposedSeverity={meta.proposedSeverity}
           proposedSeverityBasis={meta.proposedSeverityBasis}
           proposedSeveritySource={meta.alertSource}
+          readOnly={readOnly}
           title={meta.title}
           description={meta.description}
           stage={meta.stage}
@@ -556,6 +564,7 @@ export function WarRoomPage({
               proposedBasis={meta.proposedSeverityBasis}
               proposedSource={meta.alertSource}
               archived={archived}
+              readOnly={readOnly}
               pending={severityCtl.pending}
               error={severityCtl.error}
               onSetSeverity={severityCtl.setSeverity}
@@ -582,6 +591,7 @@ export function WarRoomPage({
               stage={meta.stage}
               archived={archived}
               ended={closedLike}
+              readOnly={readOnly}
               pending={stageCtl.pending}
               error={stageCtl.error}
               onAdvance={stageCtl.advance}
@@ -592,6 +602,7 @@ export function WarRoomPage({
             <ResolveControl
               status={meta.status}
               archived={archived}
+              readOnly={readOnly}
               pending={resolveCtl.pending}
               error={resolveCtl.error}
               onResolve={resolveCtl.resolve}
@@ -605,6 +616,7 @@ export function WarRoomPage({
               category={meta.category}
               confirmed={meta.categoryConfirmed}
               archived={archived}
+              readOnly={readOnly}
               pending={categoryCtl.pending}
               error={categoryCtl.error}
               onSetCategory={categoryCtl.setCategory}
@@ -622,6 +634,7 @@ export function WarRoomPage({
             summary={summary}
             investigation={investigation}
             archived={archived}
+            readOnly={readOnly}
             // 20260822-beacon-core-loop-hardening (Story 4): reuses `closedLike`
             // (already computed above for the header's own elapsed-clock freeze,
             // incidentEnd.ts's isEndedStatus) — no new status derivation, no new
@@ -680,6 +693,8 @@ export function WarRoomPage({
                       slug={slug}
                       incident={incident}
                       viewerHumanActorId={viewerHumanActorId}
+                      canVote={!readOnly}
+                      canPropose={!readOnly}
                       itemLink={itemLink}
                     />
                   ) : docPage ? (
@@ -701,12 +716,13 @@ export function WarRoomPage({
               onExitSub={() => setSubTab('all')}
               investigation={investigation}
               archived={archived}
+              readOnly={readOnly}
               onStart={onStart}
               startError={startError}
               quarantinedSeqs={vetting.quarantinedSeqs}
               pinnedWidgets={pinnedWidgets}
-              onPin={onPin}
-              onUnpin={onUnpin}
+              onPin={readOnly ? undefined : onPin}
+              onUnpin={readOnly ? undefined : onUnpin}
               incidentOpen={!closedLike}
               onMarkApplied={markApplied.record}
               subNotice={subNotice ?? widgetNotice}
@@ -733,33 +749,33 @@ export function WarRoomPage({
                   {/* #1241/#996: the guided-demo instructions are a canvas
                       card scoped to the demo incident's own room — never a
                       floating overlay, never mounted on org-level pages. */}
-                  <DemoWizard slug={slug} incidentId={incident} />
+                  {!readOnly && <DemoWizard slug={slug} incidentId={incident} />}
                   {/* specs/20261002-124029-practice-rooms: the Demo sandbox's
                       guide, only in a room its own timeline marks as one of
                       this feature's demos, so an ordinary room asks nothing. */}
                   {practiceRoom && <PracticeGuideCard slug={slug} incidentId={incident} />}
-                  <OnCallPanel slug={slug} incident={incident} />
+                  <OnCallPanel slug={slug} incident={incident} readOnly={readOnly} />
                   {/* specs/20261017-business-process-impact: which business processes this room touches.
                       Renders nothing unless the feature is on and the organization has mapped processes. */}
-                  <BusinessImpactPanel slug={slug} incident={incident} />
+                  <BusinessImpactPanel slug={slug} incident={incident} readOnly={readOnly} />
                   {/* 195-paging-sync (S3): its OWN panel, not bolted onto
                       OnCallPanel — that component is schedule/escalation-
                       policy-scoped and returns null under conditions
                       orthogonal to whether paging write-back is available. */}
-                  <PagingActionsPanel slug={slug} incident={incident} />
+                  <PagingActionsPanel slug={slug} incident={incident} readOnly={readOnly} />
                   {/* Feature 20260903-101046: the staging panel is retired; its
                       affordances live in the protected governance widget the
                       canvas mounts first (`governance` prop below). */}
-                  <VettingPanel slug={slug} incident={incident} />
+                  <VettingPanel slug={slug} incident={incident} readOnly={readOnly} />
                 </>
               }
             />
           )}
         </div>
-        {shareOpen && (
+        {shareOpen && !readOnly && (
           <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />
         )}
-        {shareIncidentOpen && (
+        {shareIncidentOpen && !readOnly && (
           <ShareIncidentDialog
             slug={slug}
             incident={incident}

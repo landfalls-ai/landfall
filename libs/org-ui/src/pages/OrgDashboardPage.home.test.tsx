@@ -19,9 +19,9 @@ const METRICS = {
   byStatus: { open: 4, resolved: 3 },
 };
 
-function renderHome(demo: DemoStatus | null, tab: 'overview' | 'incidents' = 'overview'): string {
+function renderHome(demo: DemoStatus | null, tab: 'overview' | 'incidents' = 'overview', role = 'admin'): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(['my-organizations'], [{ slug: SLUG, name: 'Acme', role: 'admin' }]);
+  client.setQueryData(['my-organizations'], [{ slug: SLUG, name: 'Acme', role }]);
   client.setQueryData(['demo-status', SLUG], demo);
   client.setQueryData(['org-overview', SLUG], {
     metrics: METRICS,
@@ -133,5 +133,31 @@ describe('Incidents header', () => {
     expect(html).toMatch(/<h1 class="ds-page-title">Incidents<\/h1>/);
     expect(html).toContain('+ Declare incident');
     expect(html).not.toContain('aria-label="More actions"');
+  });
+});
+
+// landfalls-ai/landfall#2408: a member whose role is `viewer` reads the organization and declares
+// nothing. The server refuses it, so the button is not drawn.
+describe('a viewer on Home and Incidents', () => {
+  it('has no Declare incident button on either tab, and a responder still has one', () => {
+    for (const tab of ['overview', 'incidents'] as const) {
+      const viewer = renderHome(finished, tab, 'viewer');
+      expect(viewer).not.toContain('declare-incident');
+      expect(viewer).not.toContain('Declare incident');
+      expect(viewer).toMatch(new RegExp(`<h1 class="ds-page-title">${tab === 'overview' ? 'Home' : 'Incidents'}</h1>`));
+      for (const role of ['responder', 'admin', 'owner']) {
+        expect(renderHome(finished, tab, role)).toContain('data-testid="declare-incident"');
+      }
+    }
+  });
+
+  it('is not offered the guided demo to start or replay, but can still resume one in progress', () => {
+    const first = renderHome(null, 'overview', 'viewer');
+    expect(first).not.toContain('Start the guided demo');
+    expect(first).not.toContain('guided-demo-strip');
+    expect(renderHome(finished, 'overview', 'viewer')).not.toContain('aria-label="More actions"');
+    expect(renderHome(inProgress, 'overview', 'viewer')).toContain('Resume the guided demo');
+    // A responder is offered the start, so the lines above mean something.
+    expect(renderHome(null, 'overview', 'responder')).toContain('Start the guided demo');
   });
 });

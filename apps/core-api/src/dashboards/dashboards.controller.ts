@@ -7,10 +7,11 @@ import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { BuildDashboardSchema, WIDGET_ID_PARAM, WidgetsDataSchema, type BuildDashboard, type WidgetsDataBody } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { AllowReadOnlyRole, ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { DashboardsService } from './dashboards.service';
 
 @Controller('o/:slug/incidents/:incidentId')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class DashboardsController {
   constructor(private readonly dashboards: DashboardsService) {}
@@ -71,8 +72,13 @@ export class DashboardsController {
     return this.dashboards.getWidgetDetail(slug, incidentId, widgetId);
   }
 
-  /** Feature 20260904-130050: one call per refresh cycle for the whole canvas. */
+  /**
+   * Feature 20260904-130050: one call per refresh cycle for the whole canvas.
+   * A POST only because the widget list is long; it reads, so a read-only role
+   * may call it (`@AllowReadOnlyRole()`).
+   */
   @Post('widgets/data')
+  @AllowReadOnlyRole()
   @HttpCode(200)
   async widgetsData(
     @Param('slug') slug: string,

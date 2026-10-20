@@ -32,13 +32,14 @@ import {
   type CommsSendResult,
   type OutboundMessage,
 } from '../api';
-import { Badge, Button, Card, Chip, InfoTip, SectionLabel, Tabs, type Tone } from '@landfall/warroom-ui';
+import { Badge, Button, Card, Chip, InfoTip, READ_ONLY_HINT, SectionLabel, Tabs, type Tone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { contactChoiceNote } from '../features/contact/model';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { commsKindLabel } from '../lib/plainLabels';
 import { orgHost } from '../host';
+import { useMyRole } from '../hooks/useMyRole';
 import { useOrgName } from '../hooks/useOrgName';
 
 /** The two views of the Comms tab. `'sent'` is where an old Status link lands. */
@@ -165,6 +166,12 @@ export interface CommsComposerProps {
   onChange: (text: string) => void;
   onReset: () => void;
   onApprove: () => void;
+  /**
+   * A viewer (landfalls-ai/landfall#2408): the draft reads, and the button that drafts, approves and sends
+   * it is disabled with the reason. The server refuses all three calls for them. The delivery line is
+   * replaced by the reason, since "once you approve it" would offer what they cannot do.
+   */
+  readOnly?: boolean;
 }
 
 /** The draft box, the approve button, and what happens when it is pressed. */
@@ -179,8 +186,9 @@ export function CommsComposer({
   onChange,
   onReset,
   onApprove,
+  readOnly = false,
 }: CommsComposerProps): React.ReactElement {
-  const note = deliveryNote(delivery);
+  const note = readOnly ? READ_ONLY_HINT : deliveryNote(delivery);
   const sent = sentState?.sent === true;
   return (
     <Card className="doc-exec">
@@ -203,13 +211,20 @@ export function CommsComposer({
         value={loading ? '' : text}
         placeholder={loading ? 'Loading draft…' : 'Write the update'}
         disabled={loading || pending}
+        readOnly={readOnly}
         onChange={(e) => onChange(e.target.value)}
       />
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button variant="primary" onClick={onApprove} disabled={loading || !text.trim()} busy={pending}>
+        <Button
+          variant="primary"
+          onClick={onApprove}
+          disabled={readOnly || loading || !text.trim()}
+          title={readOnly ? READ_ONLY_HINT : undefined}
+          busy={pending}
+        >
           {pending ? 'Sending…' : 'Approve and send'}
         </Button>
-        {edited && !pending && (
+        {edited && !pending && !readOnly && (
           <Button variant="ghost" small onClick={onReset}>
             Use the latest draft
           </Button>
@@ -280,6 +295,8 @@ export function CommsPage({
 }): React.ReactElement {
   const meta = useIncidentMeta(slug, incident);
   const orgName = useOrgName(slug);
+  // A viewer reads the draft and the ledger and sends nothing (landfalls-ai/landfall#2408).
+  const { isReadOnly: readOnly } = useMyRole(slug);
   // Feature 031: human-readable id, never the raw uuid. Feature 048: fall back
   // through the REAL org name — this passed `null` unconditionally, so a failed
   // or slow meta fetch rendered the literal placeholder "Incident" as if it
@@ -374,7 +391,10 @@ export function CommsPage({
               setResult(null);
             }}
             onReset={() => setEdited(null)}
-            onApprove={() => sendChain.mutate(text)}
+            onApprove={() => {
+              if (!readOnly) sendChain.mutate(text);
+            }}
+            readOnly={readOnly}
           />
         </div>
       ) : (

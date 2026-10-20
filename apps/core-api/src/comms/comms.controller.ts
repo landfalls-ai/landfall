@@ -4,6 +4,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { OrgTenantId, PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { CommsService } from './comms.service';
 import { PagingLinkService } from './paging-link.service';
 
@@ -12,7 +13,7 @@ interface ApproveBody { version: string }
 interface InboundBody { author: string; text: string; channel: string }
 
 @Controller('o/:slug/incidents/:incidentId/comms')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class CommsController {
   constructor(

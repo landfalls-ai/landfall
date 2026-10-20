@@ -9,6 +9,7 @@ import { RequestMethod } from '@nestjs/common';
 import { GUARDS_METADATA, HTTP_CODE_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { PoliciesGuard } from '@landfall/auth';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { PracticeController } from './practice.controller';
 import type { PracticeRunsService } from './practice-runs.service';
 
@@ -39,8 +40,8 @@ describe('PracticeController routes', () => {
     };
   };
 
-  it('sit behind a session and organization membership, like every member route', () => {
-    expect(Reflect.getMetadata(GUARDS_METADATA, PracticeController)).toEqual([SessionAuthGuard, PoliciesGuard]);
+  it('sit behind a session, organization membership and the read-only role check, like every member route', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, PracticeController)).toEqual([SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard]);
     const metadata = Reflect.getMetadataKeys(PracticeController).map((key) => Reflect.getMetadata(key, PracticeController));
     expect(JSON.stringify(metadata)).toContain('"member"');
     expect(JSON.stringify(metadata)).toContain('"organization"');

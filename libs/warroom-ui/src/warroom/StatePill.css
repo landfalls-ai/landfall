@@ -128,6 +128,9 @@
   font-size: var(--fs-12);
   color: var(--t2);
 }
+.wr-state-readonly {
+  align-items: center;
+}
 .wr-state-recovered .ds-dot {
   transform: translateY(-1px);
 }

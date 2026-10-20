@@ -19,6 +19,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } f
 import { Throttle } from '@nestjs/throttler';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { VettingService } from './vetting.service';
 
 /**
@@ -36,7 +37,7 @@ interface OverrideBody { targetSeq: number; decision?: string; reason?: string; 
 interface PathVoteBody { pathId?: string; label?: string; confidence?: number; agentInstanceId?: string }
 
 @Controller('o/:slug/incidents/:incidentId/vetting')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class VettingController {
   constructor(private readonly vetting: VettingService) {}

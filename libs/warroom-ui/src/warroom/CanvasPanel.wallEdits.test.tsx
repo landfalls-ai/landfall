@@ -144,3 +144,31 @@ describe('<CanvasPanel> the same edits by a viewer following a share', () => {
     expect(storedAdoption()).toEqual(following(12));
   });
 });
+
+// landfalls-ai/landfall#2408: pinning is a `widget.pinned` event on the shared timeline, a write.
+// A viewer keeps the edits that are theirs alone (hide, show, move) and loses the ones that are
+// the room's.
+describe('<CanvasPanel> pin and unpin for a viewer who may not write', () => {
+  const labelsOf = (menu: string): string[] => (mockMenus.find((m) => m.triggerLabel === menu || m.label === menu)?.items ?? []).map((i) => String(i.label));
+
+  it('offers no Unpin from canvas on a pinned card, and still offers Hide', () => {
+    renderPanel({ pinnedWidgets: [vm('p', { sourceSeq: 3, pinned: true })], onUnpin: jest.fn(), onPin: jest.fn(), readOnly: true });
+    expect(labelsOf('Actions for Card p')).not.toContain('Unpin from canvas');
+    expect(labelsOf('Actions for Card p')).toContain('Hide');
+  });
+
+  it("offers no Pin to canvas on a teammate's card", () => {
+    const sub: SubInvestigation = { humanActorId: 'h-ravi', displayName: 'Ravi', widgets: [vm('e', { sourceSeq: 4 })], trail: [], artifacts: [] };
+    renderPanel({ sub, onPin: jest.fn(), onUnpin: jest.fn(), readOnly: true });
+    expect(labelsOf('Actions for Card e')).not.toContain('Pin to canvas');
+    expect(labelsOf('Actions for Card e')).toContain('Hide');
+  });
+
+  it('a member who may write is offered both, so the two cases above mean something', () => {
+    renderPanel({ pinnedWidgets: [vm('p', { sourceSeq: 3, pinned: true })], onUnpin: jest.fn(), readOnly: false });
+    expect(labelsOf('Actions for Card p')).toContain('Unpin from canvas');
+    const sub: SubInvestigation = { humanActorId: 'h-ravi', displayName: 'Ravi', widgets: [vm('e', { sourceSeq: 4 })], trail: [], artifacts: [] };
+    renderPanel({ sub, onPin: jest.fn(), readOnly: false });
+    expect(labelsOf('Actions for Card e')).toContain('Pin to canvas');
+  });
+});

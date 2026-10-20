@@ -104,8 +104,11 @@ export function installWarRoomUiHost(): void {
       heartbeat: (slug, incident, tabId) => warroomApi.heartbeatPresence(slug, incident, tabId),
       leave: leavePresenceOnUnload,
     },
-    // FR-034: this app only ever renders the room for a signed-in member, so
-    // it writes. A read-only host sets `false` and loses every control.
+    // FR-034: the host-wide answer is that this app writes. A member whose role
+    // is `viewer` does not, and that is per organization, so it cannot live in
+    // this once-at-startup host: `WarRoomPage` reads the role and passes
+    // `readOnly` to the parts of the room that write (landfalls-ai/landfall#2408).
+    // A read-only host sets `false` here and loses every control everywhere.
     canWrite: true,
   });
 }

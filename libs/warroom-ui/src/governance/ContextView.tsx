@@ -47,6 +47,9 @@ export interface ContextViewProps {
   slug: string;
   incident: string;
   canVote?: boolean;
+  /** Whether "+ Propose" is offered. Defaults to true. A viewer (landfalls-ai/landfall#2408) gets false here and
+   * `canVote` false, which leaves every item readable, the votes disabled with their reason and no way to propose. */
+  canPropose?: boolean;
   viewerHumanActorId?: string;
   /** ISO "now", injected for reproducible renders. */
   now?: string;
@@ -75,6 +78,7 @@ export function ContextView({
   slug,
   incident,
   canVote = true,
+  canPropose = true,
   viewerHumanActorId,
   now,
   itemLink,
@@ -285,7 +289,7 @@ export function ContextView({
 
   return (
     <div data-testid="context-view" className="gov-view">
-      <ContextHeader roster={view.roster} now={nowIso} canPropose onStage={gov.stage} />
+      <ContextHeader roster={view.roster} now={nowIso} canPropose={canPropose} onStage={gov.stage} />
       {notice && (
         <p data-testid="gate-notice" className="gov-gate-notice">
           {notice}

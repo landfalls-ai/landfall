@@ -22,10 +22,13 @@ function tallyLabel(item: ContextItemVetting): string {
 
 function FlaggedRow({
   item,
+  readOnly,
   onVote,
   onOverride,
 }: {
   item: ContextItemVetting;
+  /** A viewer sees the tally and the state, and none of the buttons that change them. */
+  readOnly: boolean;
   onVote: (stance: 'concur' | 'dissent') => void;
   onOverride: (decision: 'quarantine' | 'restore') => void;
 }): React.ReactElement {
@@ -39,24 +42,30 @@ function FlaggedRow({
         {item.state}
       </Badge>
       <span className="ds-mono ds-muted">{tallyLabel(item)}</span>
-      <Button variant="ghost" onClick={() => onVote('concur')} title="Vote this context is WRONG">
-        ✕ wrong
-      </Button>
-      <Button variant="ghost" onClick={() => onVote('dissent')} title="Vote this context is VALID">
-        ✓ valid
-      </Button>
-      <Button variant="ghost" onClick={() => onOverride('quarantine')} title="Human override: force quarantine">
-        ⛔ override-hide
-      </Button>
+      {!readOnly && (
+        <>
+          <Button variant="ghost" onClick={() => onVote('concur')} title="Vote this context is WRONG">
+            ✕ wrong
+          </Button>
+          <Button variant="ghost" onClick={() => onVote('dissent')} title="Vote this context is VALID">
+            ✓ valid
+          </Button>
+          <Button variant="ghost" onClick={() => onOverride('quarantine')} title="Human override: force quarantine">
+            ⛔ override-hide
+          </Button>
+        </>
+      )}
     </div>
   );
 }
 
 function PathRow({
   path,
+  readOnly,
   onVote,
 }: {
   path: PathConfidence;
+  readOnly: boolean;
   onVote: (confidence: number) => void;
 }): React.ReactElement {
   return (
@@ -66,16 +75,27 @@ function PathRow({
         <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{path.voters.length} voter(s)</span>
       </span>
       <span className="ds-mono" style={{ color: 'var(--ac)' }}>{Math.round(path.score * 100)}%</span>
-      {[0.25, 0.5, 0.75, 1].map((c) => (
-        <Button key={c} variant="ghost" onClick={() => onVote(c)} title={`Set my confidence to ${Math.round(c * 100)}%`}>
-          {Math.round(c * 100)}%
-        </Button>
-      ))}
+      {!readOnly &&
+        [0.25, 0.5, 0.75, 1].map((c) => (
+          <Button key={c} variant="ghost" onClick={() => onVote(c)} title={`Set my confidence to ${Math.round(c * 100)}%`}>
+            {Math.round(c * 100)}%
+          </Button>
+        ))}
     </div>
   );
 }
 
-export function VettingPanel({ slug, incident }: { slug: string; incident: string }): React.ReactElement | null {
+/** `readOnly`: a viewer who may not write. Every flagged, quarantined and restored item and every path
+ * still shows, with its tally, and none of the votes, restores or overrides. */
+export function VettingPanel({
+  slug,
+  incident,
+  readOnly = false,
+}: {
+  slug: string;
+  incident: string;
+  readOnly?: boolean;
+}): React.ReactElement | null {
   const { vetting, paths, vote, restore, override, votePathConfidence } = useVetting(slug, incident);
   // Task #251: the header's "votes needed" badge scrolls this panel into view.
   const focus = useAttentionFocus('vetting');
@@ -96,7 +116,7 @@ export function VettingPanel({ slug, incident }: { slug: string; incident: strin
           <div className="doc-section-title">Flagged · under review</div>
           <div className="doc-rows">
             {flagged.map((i) => (
-              <FlaggedRow key={i.targetSeq} item={i} onVote={(s) => vote(i.targetSeq, s)} onOverride={(d) => override(i.targetSeq, d)} />
+              <FlaggedRow key={i.targetSeq} item={i} readOnly={readOnly} onVote={(s) => vote(i.targetSeq, s)} onOverride={(d) => override(i.targetSeq, d)} />
             ))}
           </div>
         </div>
@@ -114,9 +134,11 @@ export function VettingPanel({ slug, incident }: { slug: string; incident: strin
                 </span>
                 <Badge small tone="danger">quarantined</Badge>
                 <span className="ds-mono ds-muted">{tallyLabel(i)}</span>
-                <Button variant="ghost" onClick={() => restore(i.targetSeq, 'appealed')} title="Appeal: restore to the room + the agents">
-                  ↺ restore
-                </Button>
+                {!readOnly && (
+                  <Button variant="ghost" onClick={() => restore(i.targetSeq, 'appealed')} title="Appeal: restore to the room + the agents">
+                    ↺ restore
+                  </Button>
+                )}
               </div>
             ))}
           </div>
@@ -134,9 +156,11 @@ export function VettingPanel({ slug, incident }: { slug: string; incident: strin
               <div key={i.targetSeq} className="doc-row" style={{ gap: 6 }}>
                 <span style={{ flex: 1 }}><b>#{i.targetSeq}</b> <span className="ds-muted">· by {actorName(i.poster)}</span></span>
                 <Badge small tone="success">restored (contested)</Badge>
-                <Button variant="ghost" onClick={() => override(i.targetSeq, 'quarantine')} title="Human override: force quarantine">
-                  ⛔ hide again
-                </Button>
+                {!readOnly && (
+                  <Button variant="ghost" onClick={() => override(i.targetSeq, 'quarantine')} title="Human override: force quarantine">
+                    ⛔ hide again
+                  </Button>
+                )}
               </div>
             ))}
           </div>
@@ -148,7 +172,7 @@ export function VettingPanel({ slug, incident }: { slug: string; incident: strin
           <div className="doc-section-title">Investigation paths · room confidence</div>
           <div className="doc-rows">
             {paths.map((p) => (
-              <PathRow key={p.pathId} path={p} onVote={(c) => votePathConfidence(p.pathId, p.label, c)} />
+              <PathRow key={p.pathId} path={p} readOnly={readOnly} onVote={(c) => votePathConfidence(p.pathId, p.label, c)} />
             ))}
           </div>
           <p className="ds-muted" style={{ fontSize: 12, marginTop: 4 }}>

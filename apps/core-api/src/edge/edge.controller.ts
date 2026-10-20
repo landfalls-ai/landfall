@@ -17,6 +17,7 @@ import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { z } from 'zod';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { AllowReadOnlyRole, ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { ParticipantActorService } from '../vetting/participant-actor.service';
 import { EdgeService } from './edge.service';
 import { EdgeShareService } from './edge-share.service';
@@ -54,7 +55,7 @@ const WebPresenceBodySchema = z
 type WebPresenceBody = z.infer<typeof WebPresenceBodySchema>;
 
 @Controller('o/:slug/incidents/:incidentId/edge')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class EdgeController {
   constructor(
@@ -123,8 +124,12 @@ export class EdgeController {
    * never a durable event. `humanActorId` is the verified session subject; the
    * body names only the tab. 204: nothing to return, the room learns through
    * `presence.updated`.
+   *
+   * Open to a read-only role (`@AllowReadOnlyRole()`): a viewer's open tab is
+   * presence, not a change to the incident.
    */
   @Post('presence/heartbeat')
+  @AllowReadOnlyRole()
   @HttpCode(204)
   async webPresenceHeartbeat(
     @Param('slug') slug: string,
@@ -136,6 +141,7 @@ export class EdgeController {
   }
 
   @Post('presence/leave')
+  @AllowReadOnlyRole()
   @HttpCode(204)
   async webPresenceLeave(
     @Param('slug') slug: string,

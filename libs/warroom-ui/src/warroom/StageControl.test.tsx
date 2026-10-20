@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { READ_ONLY_HINT } from '../lib/readOnly';
 import { StageControl } from './StageControl';
 
 const noop = (): void => undefined;
@@ -71,5 +72,32 @@ describe('<StageControl layout="list">', () => {
     expect(renderToStaticMarkup(<StageControl layout="list" stage="triggered" error="changed by someone else, refreshed" onAdvance={noop} />)).toContain(
       'changed by someone else, refreshed',
     );
+  });
+});
+
+// landfalls-ai/landfall#2408: a viewer reads the stage and cannot advance it.
+describe('<StageControl> read-only', () => {
+  const buttons = (html: string): string[] => html.match(/<button[^>]*>/g) ?? [];
+
+  it('list layout: the next stage is disabled too, and every stage carries the reason', () => {
+    const html = renderToStaticMarkup(<StageControl layout="list" stage="triggered" onAdvance={noop} readOnly />);
+    expect(buttons(html)).toHaveLength(4);
+    for (const b of buttons(html)) {
+      expect(b).toContain('disabled=""');
+      expect(b).toContain(`title="${READ_ONLY_HINT}"`);
+    }
+  });
+
+  it('inline layout: the current stage reads, and the advance button is disabled', () => {
+    const html = renderToStaticMarkup(<StageControl stage="converging" onAdvance={noop} readOnly />);
+    expect(html).toContain('Converging');
+    const [advance] = buttons(html);
+    expect(advance).toContain('disabled=""');
+    expect(advance).toContain(`title="${READ_ONLY_HINT}"`);
+  });
+
+  it('a member who may write has exactly one enabled stage, the next', () => {
+    const html = renderToStaticMarkup(<StageControl layout="list" stage="triggered" onAdvance={noop} />);
+    expect(buttons(html).filter((b) => !b.includes('disabled'))).toHaveLength(1);
   });
 });

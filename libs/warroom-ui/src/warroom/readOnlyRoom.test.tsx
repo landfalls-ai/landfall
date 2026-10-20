@@ -23,6 +23,12 @@ import { ChangeCard } from './cards/ChangeCard';
 import type { IncidentEvent } from '../api/incidents';
 import type { RoomSources } from '../api/warroom';
 import { roomSourcesKey } from './hooks/useRoomSources';
+import { pathsKey, vettingKey } from './hooks/useVetting';
+import { VettingPanel } from './VettingPanel';
+import { PagingActionsPanel } from './PagingActionsPanel';
+import { BusinessImpactPanelBody } from './BusinessImpactPanelBody';
+import type { ContextItemVetting, PathConfidence } from '../api/vetting';
+import type { IncidentBusinessImpact } from '../api/businessImpact';
 
 const SLUG = 'o';
 const INCIDENT = 'i';
@@ -176,5 +182,97 @@ describe('a read-only viewer sees the room but cannot change it (FR-034)', () =>
     expect(writable).toContain('wr-ctxstrip-remove');
     expect(writable).toContain('wr-composer');
     expect(writable).toContain('wr-card-btn');
+  });
+});
+
+// landfalls-ai/landfall#2408: the panels the room page mounts on the canvas. Each one reads for a
+// viewer and offers nothing that writes: no vote, no override, no report, no paging draft.
+describe('a read-only viewer sees the canvas panels but cannot act in them (landfalls-ai/landfall#2408)', () => {
+  const actor: ContextItemVetting['poster'] = { humanActorId: 'h-dana', agentInstanceId: '', displayName: 'Dana', kind: 'member' };
+  const flagged: ContextItemVetting = {
+    targetSeq: 7,
+    targetKind: 'finding',
+    poster: actor,
+    state: 'flagged',
+    tally: { targetSeq: 7, concur: 1, dissent: 0, net: 1, distinctVoters: 1, concurByKind: { human: 1, agent: 0 } },
+    flags: [],
+    rejectionReason: 'wrong region',
+  };
+  const quarantined: ContextItemVetting = { ...flagged, targetSeq: 8, state: 'quarantined' };
+  const restored: ContextItemVetting = { ...flagged, targetSeq: 9, state: 'restored' };
+  const path: PathConfidence = { pathId: 'p1', label: 'The pool is exhausted', score: 0.6, voters: [], favored: true };
+
+  const vettingPanel = (readOnly: boolean): string => {
+    const client = new QueryClient();
+    client.setQueryData(vettingKey(SLUG, INCIDENT), { items: [flagged, quarantined, restored], quarantinedSeqs: [8], incidentOpen: true });
+    client.setQueryData(pathsKey(SLUG, INCIDENT), [path]);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <VettingPanel slug={SLUG} incident={INCIDENT} readOnly={readOnly} />
+      </QueryClientProvider>,
+    );
+  };
+
+  const pagingPanel = (readOnly: boolean): string => {
+    const client = new QueryClient();
+    client.setQueryData(['paging-links', SLUG, INCIDENT], { pagerDutyIncidentId: 'PD1', opsgenieAlertId: null });
+    client.setQueryData(['paging-write-status', SLUG], { pagerDuty: { configured: true, writeEnabled: true }, opsgenie: { configured: false, writeEnabled: false } });
+    return renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PagingActionsPanel slug={SLUG} incident={INCIDENT} readOnly={readOnly} />
+      </QueryClientProvider>,
+    );
+  };
+
+  const impact: IncidentBusinessImpact = {
+    impact: {
+      state: 'impacted',
+      entries: [{ processId: 'p1', title: 'Checkout', tier: null, rtoMinutes: null, owner: null, label: 'at-risk', established: false, path: ['Checkout', 'orders-db'], evidence: [] }],
+      truncated: false,
+      omittedCount: 0,
+      affectedResourceCount: 1,
+    },
+    myReports: ['p1'],
+    otherProcesses: [{ id: 'p2', title: 'Refunds' }],
+  } as IncidentBusinessImpact;
+  const impactPanel = (readOnly: boolean): string =>
+    renderToStaticMarkup(<BusinessImpactPanelBody data={impact} busy={false} onReport={() => undefined} readOnly={readOnly} />);
+
+  it('context vetting: every item, tally and path still shows, with no vote, override, restore or confidence button', () => {
+    const html = vettingPanel(true);
+    expect(html).toContain('Context vetting');
+    expect(html).toContain('#7');
+    expect(html).toContain('wrong region');
+    expect(html).toContain('quarantined');
+    expect(html).toContain('restored (contested)');
+    expect(html).toContain('The pool is exhausted');
+    for (const control of ['✕ wrong', '✓ valid', 'override-hide', '↺ restore', 'hide again', 'Set my confidence']) {
+      expect(html).not.toContain(control);
+    }
+  });
+
+  it('context vetting: a member who may write gets all of those controls', () => {
+    const html = vettingPanel(false);
+    for (const control of ['✕ wrong', '✓ valid', 'override-hide', '↺ restore', 'hide again', 'Set my confidence']) {
+      expect(html).toContain(control);
+    }
+  });
+
+  it('paging actions: not drawn at all for a viewer, drawn for a member who may write', () => {
+    expect(pagingPanel(true)).toBe('');
+    expect(pagingPanel(false)).toContain('Acknowledge in PagerDuty');
+  });
+
+  it('business impact: the process and why it is listed stay, the report controls go', () => {
+    const html = impactPanel(true);
+    expect(html).toContain('Checkout');
+    expect(html).toContain('Checkout &gt; orders-db');
+    for (const control of ['Report:', 'Your report:', 'Withdraw my report', 'Report as affected', 'Something else affected?', 'Started earlier']) {
+      expect(html).not.toContain(control);
+    }
+    const writer = impactPanel(false);
+    expect(writer).toContain('Your report:');
+    expect(writer).toContain('Withdraw my report');
+    expect(writer).toContain('Report as affected');
   });
 });

@@ -7,6 +7,7 @@
 import { Body, Controller, Get, GoneException, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { RemediationService } from './remediation.service';
 
 interface ProposeBody {
@@ -35,7 +36,7 @@ export const REMEDIATION_NOT_EXECUTABLE = {
 } as const;
 
 @Controller('o/:slug/incidents/:incidentId/remediation')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class RemediationController {
   constructor(private readonly remediation: RemediationService) {}

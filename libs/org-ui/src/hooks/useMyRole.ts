@@ -21,6 +21,25 @@ export interface MyRole {
   isLoading: boolean;
   /** Whether the answer is known (the request settled, or no session to ask). */
   ready: boolean;
+  /** The role is `viewer`: reads the whole organization and changes nothing in it. */
+  isViewer: boolean;
+  /**
+   * Hide what writes: a viewer, or a role still being read (the profile or the organizations are in flight).
+   * The second half keeps a viewer from seeing a composer or a Declare button for a moment that then goes
+   * away. A failed read counts as answered, and a session with no profile (a guest) has nothing to ask, so
+   * neither locks anyone out; the server refuses a viewer's writes either way (landfalls-ai/landfall#2408).
+   */
+  isReadOnly: boolean;
+}
+
+/** Whether a role key is the read-only one. A membership with no role is a member, not a viewer. */
+export function isViewerRole(role: string | null | undefined): boolean {
+  return role === 'viewer';
+}
+
+/** Whether to hide what writes, from a role and whether the answer is known. Pure, so a test reads it without a query. */
+export function readOnlyFor(role: string | null | undefined, ready: boolean): boolean {
+  return !ready || isViewerRole(role);
 }
 
 export function roleLabel(role: string | null): string {
@@ -49,10 +68,13 @@ export function useMyRole(slug: string): MyRole {
     staleTime: 60_000,
   });
   const role = data?.find((o) => o.slug === slug)?.role ?? null;
+  const ready = !me.available || Boolean(data) || isError;
   return {
     role,
     isAdmin: ADMIN_ROLES.has(role ?? ''),
     isLoading: me.available && isLoading,
-    ready: !me.available || Boolean(data) || isError,
+    ready,
+    isViewer: isViewerRole(role),
+    isReadOnly: me.loading || readOnlyFor(role, ready),
   };
 }
