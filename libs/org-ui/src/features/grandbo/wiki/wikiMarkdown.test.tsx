@@ -92,7 +92,7 @@ describe('headings, quotes and block anchors', () => {
   it('headings are real headings with an anchor, and the first one is dropped when it repeats the title', () => {
     const html = md(POOL_PAGE.markdown, { title: POOL.title });
     expect(html).not.toContain(`>${POOL.title}</h`);
-    expect(html).toContain('<h3 id="wk-h-why-the-brain-believes-this" class="wk-h">Why the brain believes this</h3>');
+    expect(html).toContain('<h3 id="wk-h-why-incident-memory-believes-this" class="wk-h">Why incident memory believes this</h3>');
     expect(html).toContain('<h3 id="wk-h-evidence" class="wk-h">Evidence</h3>');
     // Without the title the same heading is drawn.
     expect(md('# A title\n\nbody')).toContain('<h3 id="wk-h-a-title" class="wk-h">A title</h3>');

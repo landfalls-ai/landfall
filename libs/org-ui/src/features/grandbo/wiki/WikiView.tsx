@@ -1,4 +1,4 @@
-// WikiView: the Company second brain read as a wiki (feature
+// WikiView: incident memory read as a wiki (feature
 // 20261002-second-brain-vault, User Story 3, FR-016 to FR-018).
 //
 // The same vault a person downloads for Obsidian and a connected assistant

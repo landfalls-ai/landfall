@@ -118,7 +118,7 @@ export { alertRecovery, alertRecoveryText, type AlertRecovery } from './lib/aler
 export { RoomPanel } from './warroom/RoomPanel';
 export { providerLabel } from './warroom/messageRenderers';
 // The restricted Markdown renderer (no innerHTML), for a host that renders a
-// document with it: the second brain's wiki passes hooks for wiki links,
+// document with it: incident memory's wiki passes hooks for wiki links,
 // headings and block anchors (feature 20261002-second-brain-vault).
 export {
   renderMarkdown,

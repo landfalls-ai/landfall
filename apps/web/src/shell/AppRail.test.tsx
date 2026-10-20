@@ -44,16 +44,16 @@ beforeEach(() => {
 });
 
 describe('AppRail destinations', () => {
-  it('orders them Home, Incidents, On-call, Integrations, Company second brain, Architecture, Settings', () => {
+  it('orders them Home, Incidents, On-call, Integrations, Incident memory, Architecture, Settings', () => {
     const html = render();
-    const order = positions(html, ['Home', 'Incidents', 'On-call', 'Integrations', 'Company second brain', 'Architecture', 'Settings']);
+    const order = positions(html, ['Home', 'Incidents', 'On-call', 'Integrations', 'Incident memory', 'Architecture', 'Settings']);
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
   it('draws every destination as a stroked icon: no Unicode glyph and no character sprite', () => {
     const html = render();
-    // Home, Incidents, On-call, Integrations, Company second brain, Architecture, Settings.
+    // Home, Incidents, On-call, Integrations, Incident memory, Architecture, Settings.
     expect(html.match(/class="rail-icon"/g)).toHaveLength(7);
     expect(html).toContain('stroke="currentColor"');
     expect(html).not.toContain('rail-icon--figure');
@@ -63,10 +63,10 @@ describe('AppRail destinations', () => {
     }
   });
 
-  it('names the memory destination Company second brain, in full', () => {
+  it('names the memory destination Incident memory, in full', () => {
     const html = render();
-    expect(html).toContain('aria-label="Company second brain"');
-    expect(html).toContain('>Company second brain</span>');
+    expect(html).toContain('aria-label="Incident memory"');
+    expect(html).toContain('>Incident memory</span>');
     expect(html).not.toContain('Grandbo');
   });
 
@@ -76,7 +76,7 @@ describe('AppRail destinations', () => {
 
   it('gives every link an accessible name, expanded or not', () => {
     for (const html of [render(), render({ slug: 'acme', inRoom: true })]) {
-      for (const label of ['Home', 'Incidents', 'On-call', 'Integrations', 'Company second brain', 'Architecture', 'Settings']) {
+      for (const label of ['Home', 'Incidents', 'On-call', 'Integrations', 'Incident memory', 'Architecture', 'Settings']) {
         expect(html).toContain(`aria-label="${label}"`);
       }
     }
@@ -97,7 +97,7 @@ describe('AppRail groups', () => {
     const groups = railGroups('acme', true);
     expect(groups.map((g) => [g.id, g.items.map((d) => d.label)])).toEqual([
       ['operate', ['Home', 'Incidents', 'On-call']],
-      ['know', ['Integrations', 'Company second brain', 'Architecture']],
+      ['know', ['Integrations', 'Incident memory', 'Architecture']],
       ['admin', ['Settings']],
     ]);
   });
@@ -240,7 +240,7 @@ describe('AppRail on a phone', () => {
     expect(html).toContain('rail rail--phone');
     expect(html.match(/class="rail-link[ "]/g)).toHaveLength(4);
     expect(positions(html, ['Home', 'Incidents', 'On-call', 'More']).every((i, n, all) => i >= 0 && (n === 0 || i > all[n - 1]))).toBe(true);
-    for (const absent of ['Integrations', 'Company second brain', 'Architecture', 'Settings', 'Your settings']) {
+    for (const absent of ['Integrations', 'Incident memory', 'Architecture', 'Settings', 'Your settings']) {
       expect(html).not.toContain(`>${absent}</span>`);
     }
   });
@@ -273,8 +273,8 @@ describe('AppRail on a phone', () => {
   it('splits the destinations between the bar and the sheet without losing or repeating any', () => {
     const groups = railGroups('acme', true);
     expect(phoneBarItems(groups).map((d) => d.label)).toEqual(['Home', 'Incidents', 'On-call']);
-    expect(moreItems(groups).map((d) => d.label)).toEqual(['Integrations', 'Company second brain', 'Architecture', 'Settings']);
-    expect(moreItems(railGroups('acme', false)).map((d) => d.label)).toEqual(['Integrations', 'Company second brain', 'Architecture']);
+    expect(moreItems(groups).map((d) => d.label)).toEqual(['Integrations', 'Incident memory', 'Architecture', 'Settings']);
+    expect(moreItems(railGroups('acme', false)).map((d) => d.label)).toEqual(['Integrations', 'Incident memory', 'Architecture']);
   });
 });
 
@@ -297,7 +297,7 @@ describe('MoreSheet', () => {
   it('lists the other destinations, then Your settings, the theme, switch organization and sign out', () => {
     const html = sheet(true);
     expect(html).toContain('role="dialog"');
-    const order = ['Integrations', 'Company second brain', 'Architecture', 'Settings', 'Your settings', 'Dark theme', 'Switch organization', 'Sign out'].map((label) =>
+    const order = ['Integrations', 'Incident memory', 'Architecture', 'Settings', 'Your settings', 'Dark theme', 'Switch organization', 'Sign out'].map((label) =>
       html.indexOf(`>${label}</span>`),
     );
     expect(order.every((i) => i >= 0)).toBe(true);

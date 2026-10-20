@@ -119,12 +119,12 @@ describe('sentences', () => {
     expect(showsPreviousText('memory.entry.corroborated')).toBe(false);
   });
 
-  it('a history actor is a name, the second brain, or nothing; never an id', () => {
+  it('a history actor is a name, incident memory, or nothing; never an id', () => {
     expect(historyActor('Dana Ops')).toBe('Dana Ops');
-    expect(historyActor('system')).toBe('the second brain');
+    expect(historyActor('system')).toBe('incident memory');
     // The learning pass under its other names.
-    for (const name of ['Learning pass', 'learning-pass', 'org-learning', 'org_learning', 'learning', 'Learning service', 'second brain']) {
-      expect(historyActor(name)).toBe('the second brain');
+    for (const name of ['Learning pass', 'learning-pass', 'org-learning', 'org_learning', 'learning', 'Learning service', 'incident memory']) {
+      expect(historyActor(name)).toBe('incident memory');
     }
     // A person whose name happens to contain the word is still a person.
     expect(historyActor('Dana Learning')).toBe('Dana Learning');

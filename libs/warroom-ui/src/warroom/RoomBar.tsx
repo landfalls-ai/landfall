@@ -217,8 +217,8 @@ export function scopeSources(sources: ReturnType<typeof useRoomSources>): ScopeS
   const out: ScopeSource[] = [
     {
       key: 'memory',
-      text: `Second brain · ${sources.memoryInPlay} ${sources.memoryInPlay === 1 ? 'memory' : 'memories'} in play`,
-      title: 'Company second brain entries this investigation can draw on',
+      text: `Incident memory · ${sources.memoryInPlay} ${sources.memoryInPlay === 1 ? 'entry' : 'entries'} in play`,
+      title: 'Incident memory entries this investigation can draw on',
     },
   ];
   for (const i of sources.integrations) {
@@ -453,7 +453,7 @@ export function PeoplePopover({
 }
 
 /** When Beacon answers in the room, in the words the composer's footer and then its InfoTip used. */
-export const BEACON_ADDRESSING_TIP = '@Beacon answers when asked or when a question goes unanswered. Past incidents live in the Company second brain.';
+export const BEACON_ADDRESSING_TIP = '@Beacon answers when asked or when a question goes unanswered. Past incidents live in incident memory.';
 
 /** Beacon's full current step (the chip can only show one line of it), when it answers and the
  * "Beacon is listening" toggle — FR-003's control, unchanged in markup, event

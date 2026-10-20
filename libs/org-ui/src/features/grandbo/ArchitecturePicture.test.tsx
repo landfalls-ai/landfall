@@ -1,4 +1,4 @@
-// ArchitecturePicture.test.tsx: the architecture the brain has pieced together,
+// ArchitecturePicture.test.tsx: the architecture incident memory has pieced together,
 // and why (feature 20261002-second-brain-learning-cycle, User Story 4).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
@@ -72,7 +72,7 @@ describe('<ArchitecturePictureGraph>', () => {
 
   it('with nothing selected the panel says how to ask why', () => {
     expect(html).toContain('aria-label="How to use the picture"');
-    expect(html).toContain('Select a resource or a dependency to see why the brain believes it');
+    expect(html).toContain('Select a resource or a dependency to see why incident memory believes it');
   });
 
   it('marks unconnected resources as such', () => {
@@ -91,7 +91,7 @@ describe('<ArchitecturePictureGraph> selection and filters', () => {
     );
     expect(html).toMatch(/sb-arch-edge--selected" role="button" tabindex="0" aria-pressed="true"/);
     expect(html).toContain('>depends on</text>');
-    expect(html).toContain('aria-label="Why the brain believes this"');
+    expect(html).toContain('aria-label="Why incident memory believes this"');
     expect(html).toContain('<h2 class="sb-why-title">checkout-api depends on payments-db</h2>');
     expect(html).toContain('Order writes go straight from checkout-api to payments-db.');
   });
@@ -202,7 +202,7 @@ describe('<ArchitectureWhyView>', () => {
     expect(html).toContain('Known from</h3>');
     expect(html).toContain('AWS account acme-prod');
     expect(html).toContain('Cloud account (AWS)');
-    expect(html.indexOf('Known from</h3>')).toBeLessThan(html.indexOf('Why the brain believes this</h3>'));
+    expect(html.indexOf('Known from</h3>')).toBeLessThan(html.indexOf('Why incident memory believes this</h3>'));
   });
 
   it('a known resource no incident has shown says so', () => {

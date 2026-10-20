@@ -207,7 +207,7 @@ describe('describeAuditEntry: explicit actions', () => {
 
   it('knows the common explicit actions', () => {
     expect(describeAuditEntry({ action: 'tenant_idp.secret_rotated' })).toBe('Rotated the identity provider secret');
-    expect(describeAuditEntry({ action: 'memory.vault.exported' })).toBe('Downloaded the Company second brain');
+    expect(describeAuditEntry({ action: 'memory.vault.exported' })).toBe('Downloaded incident memory');
     expect(describeAuditEntry({ action: 'member.contact.viewed' })).toBe("Viewed someone's on-call contact details");
   });
 

@@ -150,7 +150,7 @@ export {
   type ClosedListArgsResult,
 } from './closed-list';
 
-// specs/20261002-second-brain-vault: the second brain's four reads (pure core).
+// specs/20261002-second-brain-vault: incident memory's four reads (pure core).
 export {
   parseBrainIndexArgs,
   parseBrainSearchArgs,

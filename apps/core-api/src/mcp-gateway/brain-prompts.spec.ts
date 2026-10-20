@@ -1,5 +1,5 @@
-// brain-prompts.spec.ts: specs/20261002-second-brain-vault (FR-014). The
-// second brain's skills as MCP prompts: which a session is offered, and that
+// brain-prompts.spec.ts: specs/20261002-second-brain-vault (FR-014).
+// Incident memory's skills as MCP prompts: which a session is offered, and that
 // a prompt is the vault's own skill text.
 import { renderVault, parseFrontmatter } from '@landfall/brain-vault';
 import { BRAIN_PROMPTS, assertNoRawIdentifiers } from '@landfall/mcp-gateway';
@@ -9,7 +9,7 @@ const ORG_WIDE = { scopes: ['mcp:read' as const], incidentScope: 'organization' 
 const PINNED = { scopes: ['mcp:read' as const], incidentScope: { incidentId: 'incident-42' } };
 const NO_READ = { scopes: ['mcp:ack' as const], incidentScope: 'organization' as const };
 
-describe('the second brain prompts', () => {
+describe('incident memory prompts', () => {
   it('offers brain-query, brain-health and brain-review to an organization-wide read grant', () => {
     const prompts = listBrainPrompts(ORG_WIDE);
     expect(prompts.map((p) => p.name)).toEqual(['brain-query', 'brain-health', 'brain-review']);
@@ -20,7 +20,7 @@ describe('the second brain prompts', () => {
     }
   });
 
-  it('offers nothing to a session that could not use the brain: an incident-scoped grant, or one without the read scope', () => {
+  it('offers nothing to a session that could not use incident memory: an incident-scoped grant, or one without the read scope', () => {
     expect(listBrainPrompts(PINNED)).toEqual([]);
     expect(listBrainPrompts(NO_READ)).toEqual([]);
     for (const name of BRAIN_PROMPTS) {

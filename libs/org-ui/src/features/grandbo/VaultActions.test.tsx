@@ -28,12 +28,12 @@ describe('the download', () => {
 
   it('asks for the archive, saves the blob under the name the server gave, and says so', async () => {
     const blob = new Blob([new Uint8Array([80, 75, 3, 4])], { type: 'application/zip' });
-    download.mockResolvedValue({ blob, filename: 'acme-second-brain-2026-10-02.zip' });
+    download.mockResolvedValue({ blob, filename: 'acme-incident-memory-2026-10-02.zip' });
     const saved: Array<{ blob: Blob; filename: string }> = [];
     const state = await runVaultDownload('acme', (b, filename) => saved.push({ blob: b, filename }));
     expect(download).toHaveBeenCalledWith('acme');
-    expect(saved).toEqual([{ blob, filename: 'acme-second-brain-2026-10-02.zip' }]);
-    expect(state).toEqual({ status: 'done', filename: 'acme-second-brain-2026-10-02.zip' });
+    expect(saved).toEqual([{ blob, filename: 'acme-incident-memory-2026-10-02.zip' }]);
+    expect(state).toEqual({ status: 'done', filename: 'acme-incident-memory-2026-10-02.zip' });
   });
 
   it('a failure is reported in words and nothing is saved', async () => {
@@ -67,11 +67,11 @@ describe('<DownloadNote>', () => {
   });
 
   it('after a download is one short line with Steps and Dismiss, not a block of instructions', () => {
-    const html = renderToStaticMarkup(<DownloadNote state={{ status: 'done', filename: 'acme-second-brain-2026-10-02.zip' }} onDismiss={() => undefined} />);
+    const html = renderToStaticMarkup(<DownloadNote state={{ status: 'done', filename: 'acme-incident-memory-2026-10-02.zip' }} onDismiss={() => undefined} />);
     expect(html).toContain('role="status"');
     expect(html).toContain('class="sb-toast"');
     expect(html).not.toContain('What to do next');
-    expect(text(html)).toContain('Saved acme-second-brain-2026-10-02.zip');
+    expect(text(html)).toContain('Saved acme-incident-memory-2026-10-02.zip');
     // The steps are behind a button, so they cannot push the page down.
     expect(html).toMatch(/>Steps<\/button>/);
     expect(html).not.toContain('Unpack the archive');
@@ -119,16 +119,16 @@ describe('<ConnectBrainView>', () => {
   const view = (over: Partial<Parameters<typeof ConnectBrainView>[0]> = {}): string =>
     renderToStaticMarkup(<ConnectBrainView slug="acme" address={ADDRESS} titleId="t" introId="i" onClose={() => undefined} {...over} />);
 
-  it('says the connection reads the Company second brain and cannot change it, with what a client can do as an InfoTip', () => {
+  it('says the connection reads incident memory and cannot change it, with what a client can do as an InfoTip', () => {
     const html = view();
-    expect(html).toContain('<h2 class="ds-modal-title" id="t">Connect to the Company second brain</h2>');
-    expect(html).toContain('The connection reads the Company second brain and cannot change it.');
+    expect(html).toContain('<h2 class="ds-modal-title" id="t">Connect to incident memory</h2>');
+    expect(html).toContain('The connection reads incident memory and cannot change it.');
     expect(html).toContain('aria-label="What a connected client can do"');
     expect(CONNECT_CAN_DO).toBe('Read-only: index, search, pages, recent changes.');
     // A grant can carry more than reading (acknowledging an incident), so nothing is promised about the rest of Landfall.
     expect(html).not.toContain('anything else in Landfall');
     // The list of what a client can do is not on the dialog.
-    for (const line of ['Read the index of every page.', 'Search the brain.', 'Read any page with the evidence it quotes.', 'See what changed recently.']) expect(html).not.toContain(line);
+    for (const line of ['Read the index of every page.', 'Search incident memory.', 'Read any page with the evidence it quotes.', 'See what changed recently.']) expect(html).not.toContain(line);
   });
 
   it('puts the connector address and Copy first, before the instructions', () => {
@@ -203,7 +203,7 @@ describe('<ConnectBrainDialog>', () => {
     );
     const m = /role="dialog" aria-modal="true" aria-labelledby="([^"]+)" aria-describedby="([^"]+)" tabindex="-1"/.exec(html);
     expect(m).not.toBeNull();
-    expect(html).toContain(`<h2 class="ds-modal-title" id="${m![1]}">Connect to the Company second brain</h2>`);
+    expect(html).toContain(`<h2 class="ds-modal-title" id="${m![1]}">Connect to incident memory</h2>`);
     expect(html).toContain(`<p class="sb-guide-text sb-connect-intro" id="${m![2]}">`);
     expect(html).toContain(`<code data-testid="connector-address">${ADDRESS}</code>`);
   });

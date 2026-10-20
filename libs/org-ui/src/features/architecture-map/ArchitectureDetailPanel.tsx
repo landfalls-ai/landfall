@@ -2,8 +2,8 @@
 // (specs/20261018-ui-overhaul, T075, FR-029). Selecting a resource or a dependency,
 // in the Graph or in the List, opens it. It holds, top to bottom: what the thing is
 // (type, known or assumed, confirmed or not), for an administrator Edit and Delete
-// (Delete keeps its "Confirm delete" step), why the brain believes it (the Company
-// second brain's own `ArchitectureWhyPanel`: quoted findings, connections, history),
+// (Delete keeps its "Confirm delete" step), why incident memory believes it (the
+// incident memory's own `ArchitectureWhyPanel`: quoted findings, connections, history),
 // and its sources. The "from: a document since removed" provenance that printed
 // under every row in monospace is the Sources list here, in plain words.
 //

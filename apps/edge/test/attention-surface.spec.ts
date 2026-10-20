@@ -75,7 +75,7 @@ describe('applicationMenuTemplate (T053; panel-navigation §3)', () => {
     calls.length = 0;
     const menu = applicationMenuTemplate({ page: 'home', admin: true, signedIn: true, canGoBack: true, dev: false }, actions);
     const view = menu[2]!.submenu!;
-    view.find((i) => i.label === 'Company second brain')!.click!();
+    view.find((i) => i.label === 'Incident memory')!.click!();
     view.find((i) => i.label === 'Back')!.click!();
     menu[4]!.submenu!.find((i) => i.label === 'Landfall Docs')!.click!();
     expect(calls).toEqual(['nav:grandbo', 'back', 'open:https://docs.landfalls.ai/edge']);

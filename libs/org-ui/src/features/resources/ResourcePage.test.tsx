@@ -1,7 +1,7 @@
 // ResourcePage — feature 20260921-112107 (T012); specs/20261018-ui-overhaul (T076). String-rendered with a
 // pre-seeded query cache (no network): the sections, their rows, and the links each row carries. The page
 // leaves out a section with nothing in it, says so once when neither incidents nor widgets used the entity,
-// writes times as "3 days ago", and links into the Company second brain with the search applied.
+// writes times as "3 days ago", and links into incident memory with the search applied.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ResourcePage } from './ResourcePage';
@@ -99,9 +99,9 @@ describe('<ResourcePage>', () => {
     expect(text(html)).not.toContain('No widget has read this entity yet.');
   });
 
-  it('links to the Company second brain with the search applied', () => {
+  it('links to incident memory with the search applied', () => {
     const html = render(view.key, view);
-    expect(text(html)).toContain('Open in Company second brain');
+    expect(text(html)).toContain('Open in incident memory');
     expect(html).toMatch(/href="[^"]*tab=grandbo&amp;q=E123ABC"/);
   });
 });

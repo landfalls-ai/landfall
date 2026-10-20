@@ -256,7 +256,7 @@ input.am-find {
   padding-top: var(--sp-3);
 }
 
-/* The Company second brain's why card was built as a wide card with its own header and a
+/* Incident memory's why card was built as a wide card with its own header and a
  * three column grid. In a panel: no header (the panel's title is the resource), no foot line
  * (we are on the architecture map), no "Known from" (Sources below says it), one column. */
 .am-panel .sb-arch-detail-head,

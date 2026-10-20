@@ -102,7 +102,7 @@ describe('GrandboPage', () => {
     expect(html).not.toContain('Institutional memory');
     expect(html).not.toContain('What this organization has learned across past incidents');
     expect(html).not.toContain('class="card"');
-    expect(html).toContain('aria-label="How to show the second brain"');
+    expect(html).toContain('aria-label="How to show incident memory"');
     // The four views, as links, the current one marked.
     const views = [...html.matchAll(/<a href="[^"]*" class="ds-tab( ds-tab--active)?"[^>]*><span class="ds-tab-label"[^>]*>([^<]*)</g)].map((m) => `${m[2]}${m[1] ? '*' : ''}`);
     expect(views).toEqual(['Map*', 'List', 'Wiki', 'Improvements']);
@@ -114,7 +114,7 @@ describe('GrandboPage', () => {
 
   it('the page title carries the description as an InfoTip', () => {
     const html = renderToStaticMarkup(<SecondBrainTitleInfo />);
-    expect(html).toContain('aria-label="About the Company second brain"');
+    expect(html).toContain('aria-label="About incident memory"');
     expect(SECOND_BRAIN_INFO).toBe('What the organization learned from resolved incidents.');
   });
 
@@ -126,7 +126,7 @@ describe('GrandboPage', () => {
 
   it('the map is full width with its key behind a Legend button, and no instruction column', () => {
     const html = page({}, withEntries());
-    expect(html).toContain('Mind map centred on Second brain');
+    expect(html).toContain('Mind map centred on Incident memory');
     // The permanent "How to read this" panel is gone; the key is a popover, closed until asked for.
     expect(html).not.toContain('How to read this');
     expect(html).not.toContain('Click a branch to go deeper');
@@ -147,7 +147,7 @@ describe('GrandboPage', () => {
     expect(html).toContain('sb-layout sb-layout--open');
     expect(html).toContain('aria-label="Close the selected thought"');
     expect(html).toContain(`<h2 class="sb-why-title">${POOL.title}</h2>`);
-    expect(html).toContain('Why the brain believes this');
+    expect(html).toContain('Why incident memory believes this');
     expect(html).toContain(POOL_DETAIL.reasoning as string);
     expect(html).toContain(`Mind map centred on ${POOL.title}`);
     // An administrator gets the actions.
@@ -196,7 +196,7 @@ describe('GrandboPage', () => {
     expect(html).toContain('href="/?org=1&amp;slug=acme&amp;tab=architecture"');
     expect(html).toContain('Open the Architecture page');
     expect(html).not.toContain('Architecture picture:');
-    expect(html).not.toContain('aria-label="How to show the second brain"');
+    expect(html).not.toContain('aria-label="How to show incident memory"');
   });
 
   it('keeps the open thought in the address on the map and the list, and drops it on the Wiki and Improvements', () => {
@@ -241,7 +241,7 @@ describe('GrandboPage', () => {
     expect(html.indexOf('Find a page')).toBeLessThan(html.indexOf('data-testid="wiki-view"'));
     expect(html).toMatch(/>Links<\/button>/);
     // Search, the maturity filter and "Add context" belong to thoughts, not to this view.
-    expect(html).not.toContain('aria-label="Search the second brain"');
+    expect(html).not.toContain('aria-label="Search incident memory"');
     expect(html).not.toContain('Add context');
     expect(html).not.toContain('Mind map centred');
   });

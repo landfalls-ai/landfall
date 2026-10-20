@@ -76,7 +76,7 @@ describe('request() — strips the sentinel origin and rebuilds a Response', () 
     expect(new TextDecoder().decode(await (await res.blob()).arrayBuffer())).toBe('PDF!');
   });
 
-  it('the second brain archive is asked for as a blob, so the zip arrives as bytes', async () => {
+  it('incident memory archive is asked for as a blob, so the zip arrives as bytes', async () => {
     const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0x80]);
     const bridge = fakeBridge(() => answered({ body: { base64: zip.toString('base64'), contentType: 'application/zip' } }));
     const t = createEdgeTransport(bridge.call);

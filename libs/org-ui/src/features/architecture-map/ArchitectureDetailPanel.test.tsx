@@ -1,5 +1,5 @@
 // ArchitectureDetailPanel.test.tsx — the one side panel of the Architecture page (specs/20261018-ui-overhaul,
-// T075, FR-029). String-rendered; the why content under it is the Company second brain's own panel, which
+// T075, FR-029). String-rendered; the why content under it is incident memory's own panel, which
 // shows its loading state until a fetch settles, so what is asserted here is this panel's own part: the
 // facts, who may Edit and Delete, the Sources list, and what the pure helpers decide.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -146,7 +146,7 @@ describe('<ArchitectureDetailPanel>', () => {
     expect(panel({ kind: 'element', id: 'el-web' }, { sourceTitles: [], description: describeSelection({ nodes: [], edges: [] }, ELEMENTS, RELATIONSHIPS, { kind: 'element', id: 'el-web' }) })).toContain('<li>Added by hand</li>');
   });
 
-  it('carries the why content: the second brain\'s own panel, closed over its own header and foot by the page\'s CSS', () => {
+  it('carries the why content: incident memory\'s own panel, closed over its own header and foot by the page\'s CSS', () => {
     const html = panel({ kind: 'element', id: 'el-checkout' });
     expect(html).toContain('data-testid="architecture-why"');
     expect(html).toContain('Depends on');

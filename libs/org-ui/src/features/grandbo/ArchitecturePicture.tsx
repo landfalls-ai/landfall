@@ -1,7 +1,7 @@
-// ArchitecturePicture: the architecture the second brain has pieced together
+// ArchitecturePicture: the architecture incident memory has pieced together
 // (feature 20261002-second-brain-learning-cycle, User Story 4, FR-020, SC-006).
 //
-// Resources and how they depend on each other. What the brain only assumed
+// Resources and how they depend on each other. What incident memory only assumed
 // from incidents is drawn dashed; what a cloud account or a document confirms
 // is drawn solid, and the legend says so. Every arrow reads "depends on".
 // Selecting a resource or a dependency opens the why panel beside the picture.
@@ -182,7 +182,7 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
       <div className="sb-empty" data-testid="architecture-empty">
         <h2>No picture of the architecture yet</h2>
         <p className="sb-guide-text">
-          The picture fills in by itself as incidents are resolved: the brain records the resources and dependencies each incident revealed. It also fills in as cloud accounts and documents are connected.
+          The picture fills in by itself as incidents are resolved: incident memory records the resources and dependencies each incident revealed. It also fills in as cloud accounts and documents are connected.
         </p>
         <p className="sb-guide-text">
           <a className="sb-link" href={toIntegrations} onClick={(e) => handleLinkClick(e, toIntegrations)}>
@@ -341,7 +341,7 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
       <section
         ref={detailsRef}
         className={`sb-arch-details${selection ? '' : ' sb-arch-details--hint'}`}
-        aria-label={selection ? 'Why the brain believes this' : 'How to use the picture'}
+        aria-label={selection ? 'Why incident memory believes this' : 'How to use the picture'}
       >
         {selection ? (
           <ArchitectureWhyPanel
@@ -356,7 +356,7 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
           />
         ) : (
           <p className="sb-guide-text">
-            Select a resource or a dependency to see why the brain believes it: the incidents it came from, the findings quoted, and the reasoning. The brain adds to this
+            Select a resource or a dependency to see why incident memory believes it: the incidents it came from, the findings quoted, and the reasoning. Incident memory adds to this
             picture by itself after every resolved incident; what it only assumed stays dashed until a cloud account or a document confirms it.
           </p>
         )}

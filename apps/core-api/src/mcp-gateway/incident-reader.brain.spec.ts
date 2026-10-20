@@ -1,5 +1,5 @@
 // incident-reader.brain.spec.ts: specs/20261002-second-brain-vault (task B4,
-// contracts/vault.md section 4). The four second brain reads END TO END inside
+// contracts/vault.md section 4). The four incident memory reads END TO END inside
 // the process: the real dispatcher, the real reader, the real vault service
 // and renderer over an in-memory brain. What is asserted is what a connected
 // client receives, including the one property that matters most here: a
@@ -154,7 +154,7 @@ type FolderPart = { folder: string; count: number; offset: number; pages: Row[];
 type PagePart = { path: string; title: string; kind: string; markdown: string; offset: number; totalChars: number; truncated: boolean; nextOffset: number | null; next: string | null; outgoing: Array<{ path: string; title: string }>; outgoingTotal: number; backlinks: Array<{ path: string; title: string }>; backlinksTotal: number; anchor?: { id: string; found: boolean; offset?: number; block?: string } };
 const bytes = (result: ToolResult): number => Buffer.byteLength(result.content[0].text, 'utf8');
 
-describe('the second brain over the hosted connector', () => {
+describe('incident memory over the hosted connector', () => {
   it('brain_index answers with an overview: the top-level pages, and each folder with its count and its first pages, with no internal id', async () => {
     const { reader, vault } = await setup();
     const res = await dispatchTool('brain_index', {}, scope(), reader);
@@ -238,7 +238,7 @@ describe('the second brain over the hosted connector', () => {
     expect(miss).toMatchObject({ found: false, nearest: expect.arrayContaining([{ path: LESSON, title: 'checkout-api exhausts its pool' }]) });
     const skill = body(await dispatchTool('brain_read', { path: 'skills/brain-query/SKILL.md' }, scope(), reader));
     expect(skill.markdown).toContain('name: brain-query');
-    expect(skill.markdown).toContain('# Answer a question from the brain');
+    expect(skill.markdown).toContain('# Answer a question from incident memory');
   });
 
   it('brain_read takes a link with its block id as the path, and says whether the finding is there', async () => {
@@ -296,8 +296,8 @@ describe('the second brain over the hosted connector', () => {
 
   // The review's finding: at about a hundred lessons `brain_index` was 111 KB,
   // about 28,000 tokens, over the 25,000 a common client accepts in one tool
-  // result. Nothing the connector returns may grow with the brain like that.
-  describe('every result stays small, however large the brain (500 lessons)', () => {
+  // result. Nothing the connector returns may grow with incident memory like that.
+  describe('every result stays small, however large incident memory (500 lessons)', () => {
     const LIMIT = 40_000;
     let reader: McpIncidentReader;
     let vault: MemoryVaultService;

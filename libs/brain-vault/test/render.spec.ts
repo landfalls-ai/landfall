@@ -581,7 +581,7 @@ describe('renderVault', () => {
       expect(paths).toEqual(expect.arrayContaining(['Start here.md', 'AGENTS.md', 'index.md', 'log.md', 'health.md', 'notes/README.md', 'views/Lessons.base', 'maps/Architecture.canvas', 'skills/brain-query/SKILL.md', '.obsidian/types.json']));
       expect(paths.some((p) => p.startsWith('lessons/') || p.startsWith('incidents/'))).toBe(false);
       expectAllLinksResolve(files);
-      expect(byPath(files, 'Start here.md').content).toContain('The brain is empty so far.');
+      expect(byPath(files, 'Start here.md').content).toContain('Incident memory is empty so far.');
       expect(byPath(files, 'index.md').content).toContain('## lessons (0)');
       expect(byPath(files, 'index.md').content).toContain('Nothing here yet.');
       expect(JSON.parse(byPath(files, 'maps/Architecture.canvas').content)).toEqual({ nodes: [], edges: [] });
@@ -601,7 +601,7 @@ describe('renderVault', () => {
     const files = renderVault(sampleInput(), { ids: 'include' });
     const start = byPath(files, 'Start here.md').content;
     expect(start).toContain('2026-10-02 16:00 UTC');
-    expect(start).toContain('[Open the Company second brain in Landfall](https://app.landfalls.ai/?org=1&slug=acme&tab=grandbo)');
+    expect(start).toContain('[Open incident memory in Landfall](https://app.landfalls.ai/?org=1&slug=acme&tab=grandbo)');
     for (const target of ['index', 'health', 'views/Lessons.base', 'maps/Architecture.canvas', 'AGENTS']) expect(wikiLinksIn(start).map((l) => l.target)).toContain(target);
     const schema = byPath(files, 'AGENTS.md').content;
     for (const word of ['confirms', 'refines', 'contradicts', 'replaces', 'seedling', 'growing', 'established', 'retired', 'never edit', 'notes/', '^ev-<seq>']) expect(schema).toContain(word);

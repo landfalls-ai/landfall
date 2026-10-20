@@ -234,7 +234,7 @@ export function ImprovementPanel({ slug, item, open, editing, busy, failure, can
                     className="sb-link"
                     href={lessonHref}
                     onClick={(e) => {
-                      // On the second brain page itself the thought opens in place; the
+                      // On the incident memory page itself the thought opens in place; the
                       // address stays a real link, so it can be opened in a new tab.
                       if (onOpenThought && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
                         e.preventDefault();
@@ -282,7 +282,7 @@ export interface ImprovementsListViewProps {
   initialEditingId?: string;
   /** For tests: the improvement whose facts start open. */
   initialOpenId?: string;
-  /** Open a source lesson in place, on the second brain page. */
+  /** Open a source lesson in place, on the incident memory page. */
   onOpenThought?: (entryId: string) => void;
   /** The page's one toolbar row; given what this view puts in it. Without it the view draws its own small row. */
   toolbar?: (controls: React.ReactNode) => React.ReactNode;

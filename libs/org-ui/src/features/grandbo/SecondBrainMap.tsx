@@ -1,4 +1,4 @@
-// SecondBrainMap: the company second brain drawn as a mind map (operator,
+// SecondBrainMap: incident memory drawn as a mind map (operator,
 // 2026-10-02). One node sits at the centre; the next two levels fan out around
 // it. Clicking a node makes it the centre, so a person drills from "what kinds of
 // things do we know about" to one service to one thought, and from a thought
@@ -23,7 +23,7 @@ function nodeTitle(node: MapNode): string {
   if (node.kind === 'incident') return `Open ${node.label}`;
   if (node.kind === 'thought') {
     if (!node.entry) return node.label;
-    // The title leads, then how far the brain trusts the thought, then what it says.
+    // The title leads, then how far incident memory trusts the thought, then what it says.
     const trust = node.maturity ? ` ${MATURITY_LABEL[node.maturity]}${node.contested ? ', contested' : ''}.` : '';
     return `${node.entry.title}.${trust} ${node.entry.summary}`;
   }
@@ -147,7 +147,7 @@ export function SecondBrainMap({ slug, root, focusId, onFocus, selectedEntryId, 
 
   return (
     <div className="sb-map-wrap">
-      <nav className="sb-trail" aria-label="Where you are in the second brain">
+      <nav className="sb-trail" aria-label="Where you are in incident memory">
         {trail.map((node, i) => (
           <React.Fragment key={node.id}>
             {i > 0 && <span className="sb-trail-sep" aria-hidden="true">›</span>}

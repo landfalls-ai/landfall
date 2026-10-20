@@ -22,7 +22,7 @@ describe('<BeliefWhyView> for a learned lesson', () => {
   });
 
   it('says why: the reasoning, then each finding quoted with its incident and date', () => {
-    expect(html).toContain('Why the brain believes this');
+    expect(html).toContain('Why incident memory believes this');
     expect(html).toContain(POOL_DETAIL.reasoning as string);
     expect((html.match(/<blockquote>/g) ?? []).length).toBe(4);
     expect(html).toContain('DB_POOL_SIZE from 20 to 0');
@@ -30,7 +30,7 @@ describe('<BeliefWhyView> for a learned lesson', () => {
     expect(html).toContain(`href="/?warroom=1&amp;slug=acme&amp;incident=${INC_41.incidentId}"`);
     expect(html).toContain('ACME-41: Checkout 5xx after a config change');
     expect(html).toContain('<time dateTime="2026-09-12T10:21:00.000Z">');
-    expect(html.indexOf('Why the brain believes this')).toBeLessThan(html.indexOf(POOL_DETAIL.reasoning as string));
+    expect(html.indexOf('Why incident memory believes this')).toBeLessThan(html.indexOf(POOL_DETAIL.reasoning as string));
     expect(html.indexOf(POOL_DETAIL.reasoning as string)).toBeLessThan(html.indexOf('<blockquote>'));
   });
 
@@ -63,9 +63,9 @@ describe('<BeliefWhyView> for a learned lesson', () => {
     expect(again).toBeLessThan(learnedAt);
     expect(html).toContain('Before this change it read');
     expect(html).toContain('checkout-api restarts in a loop.');
-    expect(html).toContain('by the second brain');
+    expect(html).toContain('by incident memory');
     // One row's actor is "Learning pass": it reads the same, never under that name.
-    expect((html.match(/by the second brain/g) ?? []).length).toBe(4);
+    expect((html.match(/by incident memory/g) ?? []).length).toBe(4);
     expect(html).not.toContain('Learning pass');
     // A machine event name never reaches the page.
     expect(html).not.toContain('memory.entry.');
@@ -81,7 +81,7 @@ describe('<BeliefWhyView> for a learned lesson', () => {
   });
 
   it('keeps the sections in reading order', () => {
-    const order = ['Why the brain believes this', 'Connected to', 'How it changed', 'Used in'].map((h) => html.indexOf(`>${h}</h3>`));
+    const order = ['Why incident memory believes this', 'Connected to', 'How it changed', 'Used in'].map((h) => html.indexOf(`>${h}</h3>`));
     expect(order.every((i) => i > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
@@ -119,7 +119,7 @@ describe('<BeliefWhyView> states', () => {
     expect(logged).toHaveBeenCalled();
     logged.mockRestore();
     expect(html).toContain(POOL.title);
-    expect(html).toContain('Could not load why the brain believes this.');
+    expect(html).toContain('Could not load why incident memory believes this.');
     expect(html).not.toContain('internal_error');
   });
 
@@ -158,7 +158,7 @@ describe('<BeliefWhyView> states', () => {
   it('hideClaim leaves the title out (the list row above already shows it)', () => {
     const html = renderToStaticMarkup(<BeliefWhyView slug="acme" entry={POOL} detail={POOL_DETAIL} canAdminister={false} hideClaim />);
     expect(html).not.toContain('sb-why-title');
-    expect(html).toContain('Why the brain believes this');
+    expect(html).toContain('Why incident memory believes this');
   });
 });
 
@@ -200,7 +200,7 @@ describe('<BeliefWhyView> and the wiki (feature 20261002-second-brain-vault)', (
     const withLink = renderToStaticMarkup(<BeliefWhyView slug="acme" entry={POOL} detail={POOL_DETAIL} canAdminister={false} wikiHref="/?org=1&slug=acme&tab=grandbo&view=wiki&entry=x" />);
     expect(withLink).toContain('<a class="sb-link sb-why-wiki" href="/?org=1&amp;slug=acme&amp;tab=grandbo&amp;view=wiki&amp;entry=x">Open wiki page</a>');
     // It sits with the pills, before the reasoning.
-    expect(withLink.indexOf('Open wiki page')).toBeLessThan(withLink.indexOf('Why the brain believes this'));
+    expect(withLink.indexOf('Open wiki page')).toBeLessThan(withLink.indexOf('Why incident memory believes this'));
     expect(renderToStaticMarkup(<BeliefWhyView slug="acme" entry={POOL} detail={POOL_DETAIL} canAdminister={false} />)).not.toContain('Open wiki page');
   });
 });

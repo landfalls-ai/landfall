@@ -38,7 +38,7 @@ const READ_NAMES = [
   // read against it. Read-only, incident-scoped sessions only.
   'get_signal_catalog',
   'query_signals',
-  // specs/20261002-second-brain-vault: the second brain's pages. Four reads,
+  // specs/20261002-second-brain-vault: incident memory's pages. Four reads,
   // organization-wide grants only, named here as consciously as the rest.
   'brain_index',
   'brain_search',
@@ -89,7 +89,7 @@ describe('the advertised catalog', () => {
     ]);
   });
 
-  it('adds the four second brain reads as reads: read scope, read-only, no incident argument (specs/20261002-second-brain-vault)', () => {
+  it('adds the four incident memory reads as reads: read scope, read-only, no incident argument (specs/20261002-second-brain-vault)', () => {
     const brain = READ_TOOLS.filter((t) => t.name.startsWith('brain_'));
     expect(brain.map((t) => t.name)).toEqual(['brain_index', 'brain_search', 'brain_read', 'brain_recent_changes']);
     for (const tool of brain) {
@@ -126,7 +126,7 @@ describe('the advertised catalog', () => {
     expect(CONNECTOR_INSTRUCTIONS).toContain('nextOffset');
   });
 
-  it('offers three of the brain\'s skills as prompts, and tells a client how to use the brain', () => {
+  it('offers three of incident memory\'s skills as prompts, and tells a client how to use incident memory', () => {
     expect(BRAIN_PROMPTS).toEqual(['brain-query', 'brain-health', 'brain-review']);
     for (const word of ['brain_index', 'brain_search', 'brain_read', 'brain_recent_changes', 'Cite the page path', 'does not know']) {
       expect(CONNECTOR_INSTRUCTIONS).toContain(word);

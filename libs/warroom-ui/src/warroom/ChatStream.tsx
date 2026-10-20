@@ -48,7 +48,7 @@ export const VOICE_ROWS = ['voice.recording_started', 'voice.recording_stopped',
 // 20260921-101054 (FR-028..FR-030): the three card-proposing types — see
 // `filterChatEvents`'s `isCard`.
 // 20261002-second-brain-learning-cycle: plus `memory.learned`, the one
-// informational card the second brain posts after a close. `memory.proposed`
+// informational card incident memory posts after a close. `memory.proposed`
 // is no longer emitted; it stays here so a past room's card still renders,
 // read-only.
 const CARD_TYPES: ReadonlySet<string> = new Set([

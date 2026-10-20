@@ -1,10 +1,10 @@
-// VaultActions: the two ways the Company second brain leaves Landfall (feature
+// VaultActions: the two ways incident memory leaves Landfall (feature
 // 20261002-second-brain-vault, User Stories 1 and 2).
 //
 //   Download for Obsidian   saves the whole brain as one archive and then says
 //                           what to do with it.
 //   Connect                 explains how an assistant or a coding agent reads
-//                           the brain from outside, with the connector address
+//                           incident memory from outside, with the connector address
 //                           and the steps for each.
 //
 // Both are read-only. The connector address is the one Connected assistants
@@ -171,7 +171,7 @@ function docsBase(): string {
   return (warRoomHost().docsBase ?? 'https://docs.landfalls.ai').replace(/\/+$/, '');
 }
 
-export const CONNECTOR_DOC_PATH = '/integrations/manager-connector#second-brain';
+export const CONNECTOR_DOC_PATH = '/integrations/manager-connector#incident-memory';
 
 function CopyButton({ text, label, autoFocus }: { text: string; label: string; autoFocus?: boolean }): React.ReactElement {
   const [copied, setCopied] = useState(false);
@@ -229,10 +229,10 @@ export function ConnectBrainView({ slug, address, status = 'unknown', titleId, i
   return (
     <div className="sb-connect" data-testid="connect-brain">
       <h2 className="ds-modal-title" id={titleId}>
-        Connect to the Company second brain
+        Connect to incident memory
       </h2>
       <p className="sb-guide-text sb-connect-intro" id={introId}>
-        The connection reads the Company second brain and cannot change it.
+        The connection reads incident memory and cannot change it.
         <InfoTip label="What a connected client can do">{CONNECT_CAN_DO}</InfoTip>
       </p>
 

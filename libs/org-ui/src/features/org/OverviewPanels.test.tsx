@@ -58,11 +58,11 @@ describe('OverviewPanels', () => {
     expect((html.match(/None yet\./g) ?? []).length).toBe(2);
     // The explanations moved into InfoTips beside the panel titles.
     expect(html).toContain('aria-label="About suggested improvements"');
-    expect(html).toContain('aria-label="About the second brain"');
+    expect(html).toContain('aria-label="About incident memory"');
     for (const gone of [
       'No settled incidents yet',
       'No open improvements',
-      'The second brain learns',
+      'Incident memory learns',
       'learning review recommends',
     ]) {
       expect(html).not.toContain(gone);
@@ -140,8 +140,8 @@ describe('OverviewPanels', () => {
     expect((html.match(/>View</g) ?? []).length).toBe(3);
     for (const name of [
       'View all incidents',
-      'View all improvements in the second brain',
-      'View the company second brain',
+      'View all improvements in incident memory',
+      'View incident memory',
     ]) {
       expect(html).toContain(`aria-label="${name}"`);
     }

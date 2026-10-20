@@ -1,4 +1,4 @@
-// SecondBrainToolbar.test.tsx: the one toolbar row of the Company second brain
+// SecondBrainToolbar.test.tsx: the one toolbar row of incident memory
 // (specs/20261018-ui-overhaul, T072, FR-030). String-rendered, so a row is drawn at
 // the size class a test hands it; the measuring (`useElementWidth`) is a browser
 // matter the Playwright audit covers.
@@ -23,7 +23,7 @@ function row(over: Partial<SecondBrainToolbarProps> = {}): string {
       view="list"
       onView={() => undefined}
       elsewhere={ELSEWHERE}
-      controls={<ToolbarSearch value="" onChange={() => undefined} label="Search the second brain" placeholder="Search thoughts" />}
+      controls={<ToolbarSearch value="" onChange={() => undefined} label="Search incident memory" placeholder="Search thoughts" />}
       {...over}
     />,
   );
@@ -55,8 +55,8 @@ describe('<SecondBrainToolbar> wide', () => {
 
   it('is one row: the views, the search, Use elsewhere and the primary action', () => {
     expect(html).toContain('sb-toolbar sb-toolbar--wide');
-    expect(html).toContain('aria-label="How to show the second brain"');
-    const order = ['aria-label="How to show the second brain"', 'class="sb-search"', 'aria-label="Use elsewhere"', '>Add context<'].map((needle) => html.indexOf(needle));
+    expect(html).toContain('aria-label="How to show incident memory"');
+    const order = ['aria-label="How to show incident memory"', 'class="sb-search"', 'aria-label="Use elsewhere"', '>Add context<'].map((needle) => html.indexOf(needle));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
@@ -85,12 +85,12 @@ describe('<SecondBrainToolbar> compact', () => {
     const html = row({ size: 'compact' });
     expect(html).toContain('sb-toolbar--compact');
     expect(html).not.toContain('<input');
-    expect(html).toContain('aria-label="Search the second brain"');
+    expect(html).toContain('aria-label="Search incident memory"');
     expect(html).toContain('sb-search-open');
   });
 
   it('keeps the field open when it holds text, so a search is never hidden', () => {
-    const html = row({ size: 'compact', controls: <ToolbarSearch value="canary" onChange={() => undefined} label="Search the second brain" /> });
+    const html = row({ size: 'compact', controls: <ToolbarSearch value="canary" onChange={() => undefined} label="Search incident memory" /> });
     expect(html).toContain('value="canary"');
     expect((html.match(/<input /g) ?? []).length).toBe(1);
     expect(html).not.toContain('sb-search-open');
@@ -102,7 +102,7 @@ describe('<SecondBrainToolbar> phone', () => {
 
   it('gives the views a row of their own and puts the actions in one menu', () => {
     expect(html).toContain('sb-toolbar--phone');
-    expect(html).toContain('aria-label="How to show the second brain"');
+    expect(html).toContain('aria-label="How to show incident memory"');
     expect(html).toContain('aria-label="More actions"');
     // Neither the Use elsewhere button nor the primary button is drawn: both are in the menu.
     expect(html).not.toContain('aria-label="Use elsewhere"');

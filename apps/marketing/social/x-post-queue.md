@@ -30,7 +30,7 @@ Voice rules (match the sites; rewritten 2026-10-06 after the landing review):
   anything that says or implies Beacon's findings wait for admission. They do not.
 - People vote and flag; a harness logs findings, which are staged. Never write that
   agents vote: on a default install the CLI gives a harness no vote or flag verb.
-- The memory feature is the **Company second brain** (short: "the second brain").
+- The memory feature is **Incident memory** (called "Company second brain" until 2026-10-20).
   After each resolved incident it learns from what the room admitted, never from a
   demo room, with no accept step. Every belief shows the evidence and reasoning
   behind it, and an admin can correct or retire one. Do not use the name Grandbo,
@@ -116,13 +116,13 @@ delete-and-repost.
 >
 > https://docs.landfalls.ai/getting-started
 
-### 5. The Company second brain
+### 5. Incident memory
 
 Replaces the retired "Meet Grandbo" post (see Retired, below).
 
 > Every incident teaches the next one.
 >
-> After each resolved incident, Landfall's Company second brain learns from what the room admitted. Every belief shows the findings and reasoning behind it, and an admin can correct or retire it.
+> After each resolved incident, Landfall's incident memory learns from what the room admitted. Every belief shows the findings and reasoning behind it, and an admin can correct or retire it.
 
 ### 6. Shipped: self-hosted observability
 
@@ -235,8 +235,8 @@ LinkedIn (`org1-li-c`):
 
 ## Retired
 
-- 2026-10-06: "Meet Grandbo" ("Grandma plus Rambo plus DBO"). The feature is the
-  Company second brain, it no longer keeps only what a person accepted, and the
+- 2026-10-06: "Meet Grandbo" ("Grandma plus Rambo plus DBO"). The feature is
+  incident memory, it no longer keeps only what a person accepted, and the
   name joke was dropped on 2026-09-30. Replaced by post 5.
 
 ## Posted

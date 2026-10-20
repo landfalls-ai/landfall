@@ -15,7 +15,7 @@
 // Popover is marked too, and must not stop the Popover closing.
 //
 // The other way round: a Radix layer (an InfoTip, a Popover) inside a
-// hand-rolled one (the second brain's Connect dialog, a SidePanel). Radix closes
+// hand-rolled one (incident memory's Connect dialog, a SidePanel). Radix closes
 // the tip, and the key then bubbles on to the hand-rolled layer, which closed too.
 // `escapeThisLayer` stops the key once a ds Radix layer has taken it.
 

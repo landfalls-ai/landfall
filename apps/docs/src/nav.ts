@@ -68,7 +68,7 @@ export const PAGES: DocPage[] = [
     section: 'Get started',
     title: 'How a war room works: one room, many responders, one shared context · Landfall Docs',
     description:
-      'The fragmented incident (Slack, Teams, Zoom, DMs, private coding-agent sessions), the war room and its timeline, who is in it (people, each responder’s coding agent, Beacon and the Company second brain), the admission gate, suggest-only remediation, and the Canvas, Context, Comms and Postmortem tabs.',
+      'The fragmented incident (Slack, Teams, Zoom, DMs, private coding-agent sessions), the war room and its timeline, who is in it (people, each responder’s coding agent, Beacon and incident memory), the admission gate, suggest-only remediation, and the Canvas, Context, Comms and Postmortem tabs.',
   },
   {
     // specs/20261019-site-alignment (D6): the limits page, so an evaluator reads where the
@@ -623,7 +623,7 @@ export const PAGES: DocPage[] = [
     section: 'Architecture',
     title: 'The war room chat · Landfall Docs',
     description:
-      'Who shares a room (people, Beacon, each responder’s coding agent, and the Company second brain as a source that never posts), how a message is read, the live run row, when Beacon replies, threads and reactions, unread and search, and the room’s settings.',
+      'Who shares a room (people, Beacon, each responder’s coding agent, and incident memory as a source that never posts), how a message is read, the live run row, when Beacon replies, threads and reactions, unread and search, and the room’s settings.',
   },
   {
     // specs/20260921-101054-war-room-chat-context (T059, US4)
@@ -644,11 +644,11 @@ export const PAGES: DocPage[] = [
   },
   {
     path: '/architecture/org-memory',
-    label: 'Company second brain',
+    label: 'Incident memory',
     section: 'Architecture',
-    title: 'Company second brain: how Landfall learns from incidents · Landfall Docs',
+    title: 'Incident memory: how Landfall learns from incidents · Landfall Docs',
     description:
-      'How the Company second brain learns from every resolved incident with no accept step, why it believes what it does, and how it finds the past incidents that matter to a new one by fusing lexical and vector search into one ranking.',
+      'How incident memory learns from every resolved incident with no accept step, why it believes what it does, and how it finds the past incidents that matter to a new one by fusing lexical and vector search into one ranking.',
   },
   {
     // 20260825-architecture-auto-mapping: Integration DoD item 1, adapted: a transparency

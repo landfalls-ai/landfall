@@ -40,7 +40,7 @@ import claudeDesktopShot from './assets/product/claude-desktop-mod.webp';
  *
  * The 2026-10-06 rewrite follows the pitch's answer order: the problem, then
  * the harness section (Meet Beacon merged into it), the shared context, how it
- * works, the company second brain, the manager section, the features, the
+ * works, incident memory, the manager section, the features, the
  * built-for block and the final CTA. "The name" section and the pricing
  * section are gone. */
 export const SECTION_IDS: LandingSection[] = [
@@ -94,7 +94,7 @@ const STAGES = [
   {
     n: '04',
     title: 'Landfall',
-    body: 'All-clear. The postmortem is already drafted, its root cause taken from admitted findings only. Then the second brain learns from them.',
+    body: 'All-clear. The postmortem is already drafted, its root cause taken from admitted findings only. Then incident memory learns from them.',
   },
 ];
 
@@ -116,7 +116,7 @@ const VETTING_STEPS = [
   },
 ];
 
-// The company second brain (specs/20261002-second-brain-learning-cycle).
+// Incident memory (specs/20261002-second-brain-learning-cycle).
 const MEMORY_STEPS = [
   {
     n: '01',
@@ -142,7 +142,7 @@ const MEMORY_LEARNS = [
   },
   {
     title: 'It discovers your architecture',
-    body: 'Incidents reveal resources and the dependencies between them. The brain draws what came from your cloud inventory and documents as known, and what it only pieced together from incidents as assumed. Select any resource or link to see the incidents and quoted findings behind it.',
+    body: 'Incidents reveal resources and the dependencies between them. Incident memory draws what came from your cloud inventory and documents as known, and what it only pieced together from incidents as assumed. Select any resource or link to see the incidents and quoted findings behind it.',
   },
 ];
 
@@ -342,7 +342,7 @@ export function App(): React.ReactElement {
                 How it works
               </a>
               <a href="#memory" onClick={() => setMenuOpen(false)}>
-                Company second brain
+                Incident memory
               </a>
               <a href="#status" onClick={() => setMenuOpen(false)}>
                 For managers
@@ -703,19 +703,19 @@ export function App(): React.ReactElement {
           </div>
         </section>
 
-        {/* ---- Company second brain (the shipped learning cycle, #2314) ----
+        {/* ---- Incident memory (the shipped learning cycle, #2314) ----
             The feature's name in the product. It learns on its own after a
             resolved incident, so there is no accept step to describe. */}
         <section className="lf-section" id="memory">
           <div className="lf-container">
             <div className="lf-memory-grid">
               <div>
-                <div className="lf-eyebrow">Company second brain</div>
+                <div className="lf-eyebrow">Incident memory</div>
                 <h2 className="lf-h2">Every incident teaches the next one.</h2>
                 <p className="lf-intro">
-                  After each resolved incident, the company second brain learns from what the room
+                  After each resolved incident, incident memory learns from what the room
                   admitted, on its own, and never from a demo room. The room&apos;s chat, the
-                  manager brief and any assistant you connect read the same brain.
+                  manager brief and any assistant you connect read the same incident memory.
                 </p>
               </div>
             </div>
@@ -742,7 +742,7 @@ export function App(): React.ReactElement {
               <figure className="lf-figure">
                 <img
                   src={brainWikiShot}
-                  alt="The Wiki view of the company second brain: a lesson page about a zero connection pool crash-looping checkout-api, with its properties, maturity, evidence count and the pages that link to it."
+                  alt="The Wiki view of incident memory: a lesson page about a zero connection pool crash-looping checkout-api, with its properties, maturity, evidence count and the pages that link to it."
                   width={1084}
                   height={885}
                   loading="lazy"
@@ -757,7 +757,7 @@ export function App(): React.ReactElement {
               <figure className="lf-figure">
                 <img
                   src={brainGraphShot}
-                  alt="The company second brain opened as an Obsidian vault: a graph of linked pages for lessons, incidents, resources and improvements around checkout-api and search-cluster."
+                  alt="Incident memory opened as an Obsidian vault: a graph of linked pages for lessons, incidents, resources and improvements around checkout-api and search-cluster."
                   width={1500}
                   height={1000}
                   loading="lazy"
@@ -765,7 +765,7 @@ export function App(): React.ReactElement {
                 />
                 <figcaption>
                   <span className="lf-fig-label">In Obsidian</span>
-                  The same brain downloaded as a vault: lessons, incidents, resources and
+                  The same incident memory downloaded as a vault: lessons, incidents, resources and
                   improvements as a linked graph you can browse and search.
                 </figcaption>
               </figure>

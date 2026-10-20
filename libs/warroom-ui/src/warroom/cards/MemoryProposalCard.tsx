@@ -4,7 +4,7 @@
 //
 // READ-ONLY since feature 20261002-second-brain-learning-cycle. The card was
 // built (feature 20260921-101054, FR-028) to let a member accept, edit or
-// reject up to three proposed facts. The second brain now learns from a
+// reject up to three proposed facts. Incident memory now learns from a
 // resolved incident by itself and says so with the `LearnedCard`; proposals are
 // no longer emitted (contracts/rest.md section 5). A past room still holds its
 // `memory.proposed` rows, so the card stays to keep that record readable: the
@@ -28,8 +28,8 @@ export interface MemoryDecisionInfo {
   edited?: { title?: string; summary?: string };
 }
 
-export const PROPOSAL_HEADLINE = 'Proposed for the second brain';
-export const PROPOSAL_REPLACED_NOTE = 'Proposals were replaced by self-learning: the second brain now learns from a resolved incident by itself. Nothing here needs a decision.';
+export const PROPOSAL_HEADLINE = 'Proposed for incident memory';
+export const PROPOSAL_REPLACED_NOTE = 'Proposals were replaced by self-learning: incident memory now learns from a resolved incident by itself. Nothing here needs a decision.';
 
 /** The server stamps `displayName` from the profile, falling back to the
  * email: the local part reads as a name, the domain does not (#1305). A

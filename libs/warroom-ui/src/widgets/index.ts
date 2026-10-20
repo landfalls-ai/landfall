@@ -21,7 +21,7 @@ export {
   type BrushAxis,
 } from './viz/brush';
 export { flattenWidgetData, toCsv, type FlatCell, type FlatTable } from './flatten';
-// The topology widget's ordering step, shared with the second brain's
+// The topology widget's ordering step, shared with incident memory's
 // architecture picture (feature 20261002-second-brain-learning-cycle): one
 // crossing-reduction pass for every dependency graph the product draws.
 export { orderWithinRanks } from './viz/graphLayout';

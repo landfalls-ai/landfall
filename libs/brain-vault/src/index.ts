@@ -1,4 +1,4 @@
-// @landfall/brain-vault: the Company second brain rendered as an
+// @landfall/brain-vault: incident memory rendered as an
 // Obsidian-compatible vault (specs/20261002-second-brain-vault).
 //
 // Pure TypeScript: no NestJS, no database, no file system, no clock. One

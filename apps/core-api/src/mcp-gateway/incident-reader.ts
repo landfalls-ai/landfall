@@ -202,7 +202,7 @@ export class McpIncidentReader implements IncidentReader {
     // signals facade the war room and every edge agent read through. Exported
     // by `SignalsModule`, which `McpGatewayModule` now imports.
     private readonly signals: SignalsService,
-    // specs/20261002-second-brain-vault: the second brain rendered as a vault.
+    // specs/20261002-second-brain-vault: incident memory rendered as a vault.
     // Exported by `OrgMemoryModule`, which this module already imports. The
     // same service the Wiki view and the download read, asked here for the
     // rendering with internal ids omitted.
@@ -842,7 +842,7 @@ export class McpIncidentReader implements IncidentReader {
   }
 
   // -------------------------------------------------------------------------
-  // The second brain as a vault (specs/20261002-second-brain-vault,
+  // Incident memory as a vault (specs/20261002-second-brain-vault,
   // contracts/vault.md section 4)
   // -------------------------------------------------------------------------
   //

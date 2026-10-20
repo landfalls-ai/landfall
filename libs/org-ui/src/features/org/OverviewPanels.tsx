@@ -11,7 +11,7 @@
 // left a lone orphan at 1440), so three panels fit one row. An empty panel
 // says "None yet." and puts its one explanatory sentence in an InfoTip beside
 // the title; the lessons list shows titles only, because the summaries doubled
-// the panel's height and repeated what the second brain page says.
+// the panel's height and repeated what the incident memory page says.
 import React from 'react';
 import { Badge, InfoTip, severityTone } from '@landfall/warroom-ui';
 import type { Incident } from '../../api';
@@ -116,7 +116,7 @@ function ImprovementsPanel({ slug }: { slug: string }): React.ReactElement {
       }
       seeAll={{
         label: 'View',
-        name: 'View all improvements in the second brain',
+        name: 'View all improvements in incident memory',
         to: href.grandbo(slug),
       }}
     >
@@ -143,9 +143,9 @@ function LearnedPanel({ slug }: { slug: string }): React.ReactElement {
   const summary = summarizeBrain(data?.memory ?? [], 3);
   return (
     <Panel
-      title="Company second brain"
-      info={<InfoTip label="About the second brain">Written after each resolved incident.</InfoTip>}
-      seeAll={{ label: 'View', name: 'View the company second brain', to: href.grandbo(slug) }}
+      title="Incident memory"
+      info={<InfoTip label="About incident memory">Written after each resolved incident.</InfoTip>}
+      seeAll={{ label: 'View', name: 'View incident memory', to: href.grandbo(slug) }}
     >
       {isLoading && <SkeletonLines count={2} />}
       {failed && <PanelNote>Could not load what has been learned.</PanelNote>}

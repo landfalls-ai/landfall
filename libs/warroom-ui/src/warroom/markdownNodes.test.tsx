@@ -106,7 +106,7 @@ describe('renderMarkdown (restricted node tree, never innerHTML)', () => {
   });
 });
 
-describe('renderMarkdown hooks (a document host: the second brain wiki)', () => {
+describe('renderMarkdown hooks (a document host: incident memory wiki)', () => {
   const hooks: MarkdownHooks = {
     // A stand-in for a wiki link: `@@name@@` becomes an in-app anchor.
     text: (text) => {

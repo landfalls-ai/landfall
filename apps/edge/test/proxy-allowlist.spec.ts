@@ -174,12 +174,12 @@ describe('proxy allow-list — generated from libs/warroom-ui/src/api (transport
     }
   });
 
-  it('the second brain vault is three reads and no write (contracts/vault.md section 3)', () => {
+  it('the incident memory vault is three reads and no write (contracts/vault.md section 3)', () => {
     for (const tail of ['tree', 'page', 'archive']) {
       const pathname = `/o/acme/memory/vault/${tail}`;
       const row = matchProxyRow('GET', pathname);
       expect(row?.source).toBe('vault.ts');
-      // The brain belongs to the organization: a guest joined by link is refused locally.
+      // Incident memory belongs to the organization: a guest joined by link is refused locally.
       expect(row?.guest).toBe('401');
       for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'] as const) expect(matchProxyRow(method, pathname)).toBeUndefined();
     }

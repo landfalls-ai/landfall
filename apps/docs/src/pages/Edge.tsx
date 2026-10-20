@@ -229,7 +229,7 @@ export function EdgeDoc(): React.ReactElement {
             </div>
             <img
               src="/images/edge/home.jpg"
-              alt="Landfall Edge's Home page for the sample organization Acme. The side rail lists Home, Incidents, On-call, Integrations, Second brain, Architecture, Settings, Your settings and Attach. The page has a Declare incident button, tiles for Open, MTTR and MTTA, a Happening now list with two incidents, Suggested improvements and Company second brain cards, and a Join a war room field."
+              alt="Landfall Edge's Home page for the sample organization Acme. The side rail lists Home, Incidents, On-call, Integrations, Incident memory, Architecture, Settings, Your settings and Attach. The page has a Declare incident button, tiles for Open, MTTR and MTTA, a Happening now list with two incidents, Suggested improvements and Incident memory cards, and a Join a war room field."
               loading="lazy"
             />
           </div>
@@ -244,7 +244,7 @@ export function EdgeDoc(): React.ReactElement {
         <p>
           Once signed in, the side rail lists the same pages as Landfall on the web, in the same
           order: <strong>Home</strong>, <strong>Incidents</strong>, <strong>Integrations</strong>,{' '}
-          <strong>Second brain</strong> (the Company second brain), <strong>Architecture</strong>,{' '}
+          <strong>Incident memory</strong>, <strong>Architecture</strong>,{' '}
           <strong>Settings</strong> (owners and admins) and <strong>Your settings</strong>, plus{' '}
           <strong>Attach</strong>, the one page the web does not have. They are the web app&apos;s
           own pages, not copies, so what you can do here is what you can do there.{' '}

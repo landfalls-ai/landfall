@@ -1,9 +1,10 @@
 // The hosted manager connector (feature 042, org-agnostic address feature 086, brain tools
 // specs/20261002-second-brain-vault): a read-only remote MCP server an assistant connects to.
 //
-// 2026-10-06 (docs structure pass): Integration page template, feature variant. The #second-brain
-// id is linked from /architecture/org-memory and must stay. Only the two Company second brain
-// pictures exist; the assistant-side screens stay text until they are captured.
+// 2026-10-06 (docs structure pass): Integration page template, feature variant. The #incident-memory
+// id is linked from /architecture/org-memory and the web app and must stay; the empty
+// #second-brain span keeps links made before the 2026-10-20 rename working. Only the two
+// incident memory pictures exist; the assistant-side screens stay text until they are captured.
 //
 // 2026-10-06 (landing review, D12): the page names Claude only. No ChatGPT read of a brief is on
 // record (specs/042-manager-incident-companion/tasks.md T064 is open, and MCP_CHATGPT_COMPAT is off
@@ -30,7 +31,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
         <ul>
           <li>
             <strong>As a source</strong>: your assistant reads incidents, briefs, open decisions,
-            the organization's memory and the Company second brain. It takes one connection you
+            and incident memory. It takes one connection you
             sign in to and approve in Landfall.
           </li>
           <li>
@@ -124,8 +125,8 @@ export function ManagerConnectorDoc(): React.ReactElement {
               A connection can also cover a <em>single incident</em>:{' '}
               <span className="mono">{API_URL}/o/&lt;your-org&gt;/i/&lt;number&gt;/mcp</span>. Use
               it to share exactly one investigation with someone who should see nothing else. A
-              pinned connection sees that incident only, and the organization-wide memory and
-              Company second brain reads are refused for it.
+              pinned connection sees that incident only, and the organization-wide memory
+              reads are refused for it.
             </p>
           </li>
         </ol>
@@ -153,21 +154,22 @@ export function ManagerConnectorDoc(): React.ReactElement {
           </li>
         </ul>
 
-        <h2 id="second-brain">3. Read the Company second brain</h2>
+        <span id="second-brain" />
+        <h2 id="incident-memory">3. Read incident memory</h2>
         <p>
-          The same connector lets an assistant or a coding agent read the{' '}
-          <a href="/architecture/org-memory#vault">Company second brain</a>: what your organization
+          The same connector lets an assistant or a coding agent read{' '}
+          <a href="/architecture/org-memory#vault">incident memory</a>: what your organization
           has learned from its incidents, as pages that link to each other and quote the findings
-          they rest on. The brain learns by itself after every resolved incident. A manager asks an
+          they rest on. Incident memory learns by itself after every resolved incident. A manager asks an
           assistant what the company knows about a service; an investigator&apos;s coding agent
           reads the lessons about the code it is about to change. Both read the same pages a
           person reads in the Wiki view and in a downloaded vault.
         </p>
         <ol className="steps">
           <li>
-            <h3>Company second brain → Connect</h3>
+            <h3>Incident memory → Connect</h3>
             <p>
-              In the left menu, open <strong>Company second brain</strong>, open{' '}
+              In the left menu, open <strong>Incident memory</strong>, open{' '}
               <strong>Use elsewhere</strong> and choose <strong>Connect</strong>. The dialog shows your organization's connector address and
               the steps for an assistant and for a coding agent.
             </p>
@@ -177,11 +179,11 @@ export function ManagerConnectorDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">app.landfalls.ai · Company second brain · Connect</div>
+                  <div className="url">app.landfalls.ai · Incident memory · Connect</div>
                 </div>
                 <img
                   src="/images/second-brain/connect-dialog.jpg"
-                  alt="The Connect to the Company second brain dialog in the Acme sample organization: a line saying the connection reads the brain and cannot change it, the connector address https://api.landfalls.ai/o/acme/mcp with a Copy button, and the tabs Claude app, Claude Code and Other, with the three steps for the Claude app showing."
+                  alt="The Connect to incident memory dialog in the Acme sample organization: a line saying the connection reads incident memory and cannot change it, the connector address https://api.landfalls.ai/o/acme/mcp with a Copy button, and the tabs Claude app, Claude Code and Other, with the three steps for the Claude app showing."
                   loading="lazy"
                 />
               </div>
@@ -205,7 +207,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
           <li>
             <h3>Read what it reads</h3>
             <p>
-              The brain tools return the same pages the <strong>Wiki</strong> tab shows: each page's
+              Incident memory tools return the same pages the <strong>Wiki</strong> tab shows: each page's
               properties, its text, and what links to it and from it.
             </p>
             <figure>
@@ -214,11 +216,11 @@ export function ManagerConnectorDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">app.landfalls.ai · Company second brain · Wiki</div>
+                  <div className="url">app.landfalls.ai · Incident memory · Wiki</div>
                 </div>
                 <img
                   src="/images/second-brain/wiki-lesson.jpg"
-                  alt="The Wiki tab of the Company second brain in the Acme sample organization, open on the lesson A connection pool of zero crash-loops checkout-api, with its properties table, the page tree on the left and the Linked from, Links to and Local graph panels on the right."
+                  alt="The Wiki tab of incident memory in the Acme sample organization, open on the lesson A connection pool of zero crash-loops checkout-api, with its properties table, the page tree on the left and the Linked from, Links to and Local graph panels on the right."
                   loading="lazy"
                 />
               </div>
@@ -231,7 +233,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
           </li>
         </ol>
 
-        <h3>What the four brain tools do</h3>
+        <h3>What the four incident memory tools do</h3>
         <div className="table-wrap">
           <table>
             <thead>
@@ -246,7 +248,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
                   <span className="mono">brain_index</span>
                 </td>
                 <td>
-                  The place to start. An overview of the brain: its top-level pages, and for each
+                  The place to start. An overview of incident memory: its top-level pages, and for each
                   folder how many pages it holds and the first few, each with a one-line summary.
                   Asked for one folder, it lists that folder a part at a time.
                 </td>
@@ -278,11 +280,11 @@ export function ManagerConnectorDoc(): React.ReactElement {
         </div>
         <p>
           All four are read-only, and a page path is the only handle: no result carries an internal
-          identifier. A client that supports prompts is also offered three of the brain&apos;s
+          identifier. A client that supports prompts is also offered three of incident memory&apos;s
           skills as prompts (<span className="mono">brain-query</span>,{' '}
           <span className="mono">brain-health</span>, <span className="mono">brain-review</span>),
           which tell it to start at the index, cite the page and the quoted finding, and say when
-          the brain does not know. The brain tools need an organization-wide connection.
+          incident memory does not know. Incident memory tools need an organization-wide connection.
         </p>
 
         <h2 id="result">What it looks like</h2>
@@ -436,7 +438,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
                   <span className="mono">brain_read</span>,{' '}
                   <span className="mono">brain_recent_changes</span>
                 </td>
-                <td>The Company second brain's pages (see section 3)</td>
+                <td>Incident memory's pages (see section 3)</td>
               </tr>
               <tr>
                 <td>
@@ -462,7 +464,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
           <span className="mono">query_signals</span> answer only on a connection pinned to one
           incident; they read the same catalog Beacon and every joined agent use (see{' '}
           <a href="/architecture/integrations">Integrations architecture</a>). The memory and
-          Company second brain reads answer only on an organization-wide connection.
+          Incident memory reads answer only on an organization-wide connection.
         </p>
 
         <h2 id="trigger">Opening incidents from the manager connector</h2>
@@ -491,7 +493,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
           <ul style={{ margin: 0 }}>
             <li>
               <span className="mono">not permitted: this connection is scoped to one incident</span>:
-              memory and second brain questions need the organization address.
+              incident memory questions need the organization address.
             </li>
             <li>
               <span className="mono">not permitted: incident-scoped session required</span>:
@@ -562,7 +564,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
                 </td>
               </tr>
               <tr>
-                <td>Brain tools</td>
+                <td>Incident memory tools</td>
                 <td>
                   <span className="mono">brain_index</span>, <span className="mono">brain_search</span>,{' '}
                   <span className="mono">brain_read</span>,{' '}

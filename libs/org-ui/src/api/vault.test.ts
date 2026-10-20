@@ -73,19 +73,19 @@ describe('vault api clients (contracts/vault.md section 3)', () => {
     answer = () =>
       new Response(new Uint8Array([80, 75, 3, 4]), {
         status: 200,
-        headers: { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="acme-second-brain-2026-10-02.zip"' },
+        headers: { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="acme-incident-memory-2026-10-02.zip"' },
       });
     const { blob, filename } = await downloadVaultArchive('acme');
     expect(calls).toEqual([{ url: `${BASE}/archive`, method: 'GET' }]);
-    expect(filename).toBe('acme-second-brain-2026-10-02.zip');
+    expect(filename).toBe('acme-incident-memory-2026-10-02.zip');
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([80, 75, 3, 4]));
   });
 
   it('names the archive itself when the header cannot be read', async () => {
     answer = () => new Response(new Uint8Array([80, 75]), { status: 200, headers: { 'content-type': 'application/zip' } });
     const { filename } = await downloadVaultArchive('acme');
-    expect(filename).toMatch(/^acme-second-brain-\d{4}-\d{2}-\d{2}\.zip$/);
-    expect(vaultArchiveName('acme', new Date('2026-10-02T23:59:00.000Z'))).toBe('acme-second-brain-2026-10-02.zip');
+    expect(filename).toMatch(/^acme-incident-memory-\d{4}-\d{2}-\d{2}\.zip$/);
+    expect(vaultArchiveName('acme', new Date('2026-10-02T23:59:00.000Z'))).toBe('acme-incident-memory-2026-10-02.zip');
   });
 
   it('learns whether the connector is on from the existing assistants route, with no route of its own', async () => {

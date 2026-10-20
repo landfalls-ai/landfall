@@ -4,7 +4,7 @@
 // and each surface takes its slice.
 //
 //   Operate  Home, Incidents, On-call          what people move between during an incident
-//   Know     Integrations, Company second brain, Architecture
+//   Know     Integrations, Incident memory, Architecture
 //   Admin    Settings                          owners and admins only
 //
 // "Your settings" is not a destination in the list: it belongs to the person, so it lives
@@ -51,9 +51,9 @@ export function railGroups(slug: string, isAdmin: boolean): RailGroup[] {
       items: [
         { id: 'integrations', label: 'Integrations', href: href.integrations(slug), icon: <IntegrationsIcon /> },
         // The organization's memory: a dedicated top-level destination, not a Settings sub-tab.
-        // Named for what it is (operator, 2026-10-02): the company second brain. The route and
-        // tab id stay `grandbo`.
-        { id: 'grandbo', label: 'Company second brain', href: href.grandbo(slug), icon: <SecondBrainIcon /> },
+        // Named for what it is (operator, 2026-10-02): "Company second brain" until
+        // 2026-10-20, "Incident memory" since. The route and tab id stay `grandbo`.
+        { id: 'grandbo', label: 'Incident memory', href: href.grandbo(slug), icon: <SecondBrainIcon /> },
         // specs/20260825-architecture-map (epic #2027): member-readable (FR-010).
         { id: 'architecture', label: 'Architecture', href: href.architecture(slug), icon: <ArchitectureIcon /> },
       ],

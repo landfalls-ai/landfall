@@ -355,7 +355,7 @@ export class McpGatewayService {
           // capabilities is what cannot work (a `tools/call` POST carries no
           // `initialize`), and this connector never does.
           resources: {},
-          // specs/20261002-second-brain-vault: the second brain's skills as
+          // specs/20261002-second-brain-vault: incident memory's skills as
           // prompts. Declared for the same reason `resources` is: the two
           // prompt handlers below are registered on every request, and the
           // SDK throws for a handler whose capability was not declared.
@@ -381,9 +381,9 @@ export class McpGatewayService {
       readUiResource(String((request.params as { uri?: unknown } | undefined)?.uri ?? ''), scope.scopes),
     );
 
-    // specs/20261002-second-brain-vault (FR-014): three of the brain's skills
+    // specs/20261002-second-brain-vault (FR-014): three of incident memory's skills
     // as prompts, for clients that support prompts. Static text, gated like
-    // the brain's tools (read scope, organization-wide grant): see
+    // incident memory's tools (read scope, organization-wide grant): see
     // `brain-prompts.ts`. "Not offered to this session" and "no such prompt"
     // are the same answer.
     server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: listBrainPrompts(scope) }));

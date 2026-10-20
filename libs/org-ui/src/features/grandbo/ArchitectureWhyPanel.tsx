@@ -1,11 +1,11 @@
-// ArchitectureWhyPanel: why the second brain believes a resource exists, or
+// ArchitectureWhyPanel: why incident memory believes a resource exists, or
 // that one depends on another (feature 20261002-second-brain-learning-cycle,
 // User Story 4, FR-020).
 //
 // Opened under the Architecture picture, full width, when a person selects a
 // resource or a dependency (2026-10-17: it was a narrow column beside the
 // picture, too thin to read; it is now a card with an overview, the evidence
-// and the history side by side). It says what the thing is, whether the brain only assumed it from
+// and the history side by side). It says what the thing is, whether incident memory only assumed it from
 // incidents or knows it from a cloud account or a document, then each quoted
 // finding with its incident and the reasoning drawn from it, then how it
 // changed. `ArchitectureWhyView` is pure, for the string-rendered tests.
@@ -123,7 +123,7 @@ function ConnectionList({ label, empty, items, onSelect }: { label: string; empt
   );
 }
 
-export const ASSUMED_NOTE = 'The brain assumed this from what incidents showed. No cloud account or document confirms it yet.';
+export const ASSUMED_NOTE = 'Incident memory assumed this from what incidents showed. No cloud account or document confirms it yet.';
 export const KNOWN_NOTE = 'Known from a cloud account or a document. Incidents that showed it are added as evidence.';
 
 export function AssumedPill({ assumed }: { assumed: boolean }): React.ReactElement {
@@ -249,12 +249,12 @@ export function ArchitectureWhyView({
           </div>
         ) : error ? (
           <div className="sb-arch-detail-col sb-arch-detail-col--wide">
-            <ApiErrorNotice error={error} fallback="Could not load why the brain believes this." what="this part of the picture" />
+            <ApiErrorNotice error={error} fallback="Could not load why incident memory believes this." what="this part of the picture" />
           </div>
         ) : why ? (
           <>
-            <section className="sb-why-section sb-arch-detail-col sb-arch-detail-col--wide" aria-label="Why the brain believes this">
-              <h3 className="sb-why-heading">Why the brain believes this</h3>
+            <section className="sb-why-section sb-arch-detail-col sb-arch-detail-col--wide" aria-label="Why incident memory believes this">
+              <h3 className="sb-why-heading">Why incident memory believes this</h3>
               {evidence.length === 0 ? (
                 <p className="sb-note">{assumed ? 'No quoted finding is on record for this assumption.' : 'No incident has shown this yet. It is known from its sources.'}</p>
               ) : (

@@ -164,7 +164,7 @@ describe('the organization pages inside Edge (US5)', () => {
       const html = render(<OrgDashboardPage slug={SLUG} tab={tab} />, seeded('admin'));
       expect(html).toContain('od-root');
       // The Integrations tab is the one catalog now (no tab row), so it is found by its search box.
-      expect(html).toContain(tab === 'integrations' ? 'Search integrations' : tab === 'grandbo' ? 'Company second brain' : 'Architecture');
+      expect(html).toContain(tab === 'integrations' ? 'Search integrations' : tab === 'grandbo' ? 'Incident memory' : 'Architecture');
     }
   });
 

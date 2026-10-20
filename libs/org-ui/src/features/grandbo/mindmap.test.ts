@@ -1,4 +1,4 @@
-// mindmap.test.ts: the second brain's map is drawn entirely from what these two
+// mindmap.test.ts: incident memory's map is drawn entirely from what these two
 // functions return, so the tree and the layout are pinned here.
 import type { GrandboEntry } from '../../api';
 import { LAYOUT, ROOT_ID, buildMindMap, findNode, incidentLabel, incidentNames, isMachineSubjectKey, layoutMindMap, linkPath, listGroupLabel, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
@@ -34,7 +34,7 @@ describe('buildMindMap', () => {
     entry({ id: 'acq', subjectType: 'vendor', subjectKey: 'card-acquirer', title: 'Acquirer allowlists our NAT addresses', tags: ['network', 'nat', 'payments'] }),
     entry({ id: 'misc', subjectType: 'other', subjectKey: 'incident-01a0ec8c-72c8-73c3-99f5-f74fefc9bcf6', title: 'Edge warning named the wrong layer', sourceIncidents: [INCIDENT_A] }),
   ];
-  const root = buildMindMap(entries, 'Second brain');
+  const root = buildMindMap(entries, 'Incident memory');
 
   it('groups thoughts by kind of subject, then subject, in a fixed order', () => {
     expect(root.id).toBe(ROOT_ID);
@@ -59,7 +59,7 @@ describe('buildMindMap', () => {
     expect(fromIncidents.label).toBe('From incidents');
     expect(fromIncidents.children.map((c) => c.kind)).toEqual(['thought']);
     expect(fromIncidents.children[0].entry?.id).toBe('misc');
-    expect(pathTo(root, thoughtId('misc')).map((x) => x.label)).toEqual(['Second brain', 'From incidents', 'Edge warning named the wrong layer']);
+    expect(pathTo(root, thoughtId('misc')).map((x) => x.label)).toEqual(['Incident memory', 'From incidents', 'Edge warning named the wrong layer']);
   });
 
   it('gives each thought its connections: the incidents it came from and the thoughts related to it', () => {
@@ -80,13 +80,13 @@ describe('buildMindMap', () => {
 
   it('finds a node and the breadcrumb to it, never routing through a related link', () => {
     const trail = pathTo(root, thoughtId('canary')).map((x) => x.label);
-    expect(trail).toEqual(['Second brain', 'Services', 'checkout', 'The canary gate only checks Global 5xx']);
+    expect(trail).toEqual(['Incident memory', 'Services', 'checkout', 'The canary gate only checks Global 5xx']);
     expect(pathTo(root, 'nope')).toEqual([]);
     expect(findNode(root, 'nope')).toBeUndefined();
   });
 
   it('is an empty root when nothing is known yet', () => {
-    const empty = buildMindMap([], 'Second brain');
+    const empty = buildMindMap([], 'Incident memory');
     expect(empty.children).toEqual([]);
     expect(layoutMindMap(empty).nodes).toHaveLength(1);
   });
@@ -99,7 +99,7 @@ describe('layoutMindMap', () => {
     entry({ subjectType: 'vendor', subjectKey: 'acquirer', title: 'Vendor thought' }),
     entry({ subjectType: 'runbook', subjectKey: 'web-edge', title: 'Runbook thought' }),
   ];
-  const root = buildMindMap(entries, 'Second brain');
+  const root = buildMindMap(entries, 'Incident memory');
 
   it('puts the focus at the centre, its children on the first ring and theirs on the second', () => {
     const layout = layoutMindMap(root);
@@ -142,7 +142,7 @@ describe('layoutMindMap', () => {
       entry({ subjectType: 'runbook', subjectKey: 'web-edge', title: 'Prefer a config correction over a rollback' }),
       entry({ subjectType: 'other', subjectKey: 'incident-01a0ec8c-72c8-73c3-99f5-f74fefc9bcf6', title: 'The edge warning blamed the network', sourceIncidents: [INCIDENT_A] }),
     ];
-    const brain = buildMindMap(many, 'Second brain');
+    const brain = buildMindMap(many, 'Incident memory');
     const visit = (node: typeof brain, depth: number): void => {
       const layout = layoutMindMap(node);
       for (let i = 0; i < layout.nodes.length; i += 1) {
@@ -168,7 +168,7 @@ describe('layoutMindMap', () => {
   });
 
   it('pages a focus with more branches than fit, uses both rings for them, and wraps', () => {
-    const many = buildMindMap(Array.from({ length: 30 }, (_, i) => entry({ subjectKey: `svc-${String(i).padStart(2, '0')}`, title: `T${i}` })), 'Second brain');
+    const many = buildMindMap(Array.from({ length: 30 }, (_, i) => entry({ subjectKey: `svc-${String(i).padStart(2, '0')}`, title: `T${i}` })), 'Incident memory');
     const services = many.children[0];
     expect(pageCount(services)).toBe(3);
     const first = layoutMindMap(services, 0).nodes.filter((p) => p.ring !== 0);
@@ -192,7 +192,7 @@ describe('layoutMindMap', () => {
     for (const count of [3, 5, 8, 12, 20]) {
       const longTitles = Array.from({ length: count }, (_, i) => entry({ subjectKey: 'checkout', title: `A rather long thought title number ${i} about checkout`, sourceIncidents: i % 2 ? [INCIDENT_A] : [] }));
       const longSubjects = Array.from({ length: count }, (_, i) => entry({ subjectKey: `service-with-a-long-name-${i}-here`, title: `T${i}` }));
-      const focuses = [buildMindMap(longTitles, 'Second brain').children[0].children[0], buildMindMap(longSubjects, 'Second brain').children[0]];
+      const focuses = [buildMindMap(longTitles, 'Incident memory').children[0].children[0], buildMindMap(longSubjects, 'Incident memory').children[0]];
       for (const focus of focuses) {
         const layout = layoutMindMap(focus);
         for (let i = 0; i < layout.nodes.length; i += 1) {
@@ -216,7 +216,7 @@ describe('layoutMindMap', () => {
   });
 
   it('places two branches left and right, and one alone below nothing odd', () => {
-    const two = buildMindMap([entry({ subjectType: 'service', title: 'A' }), entry({ subjectType: 'vendor', subjectKey: 'v', title: 'B' })], 'Second brain');
+    const two = buildMindMap([entry({ subjectType: 'service', title: 'A' }), entry({ subjectType: 'vendor', subjectKey: 'v', title: 'B' })], 'Incident memory');
     const ring1 = layoutMindMap(two).nodes.filter((p) => p.ring === 1);
     expect(ring1).toHaveLength(2);
     expect(Math.abs(ring1[0].y)).toBeLessThan(1);
@@ -241,14 +241,14 @@ describe('maturity and real links (feature 20261002-second-brain-learning-cycle)
   const downgraded = entry({ id: 'down', title: 'Downgraded before self-learning', status: 'downgraded', subjectKey: 'legacy' });
 
   it('a thought node carries its maturity and whether it is contested', () => {
-    const root = buildMindMap([lesson, seedling], 'Second brain');
+    const root = buildMindMap([lesson, seedling], 'Incident memory');
     expect(findNode(root, thoughtId('lesson'))).toMatchObject({ maturity: 'established', contested: true });
     // A server that sends no maturity: the thought reads as a seedling.
     expect(findNode(root, thoughtId('seed'))).toMatchObject({ maturity: 'seedling', contested: false });
   });
 
   it('retired thoughts are left off the map by default, by maturity or by an old downgraded status', () => {
-    const root = buildMindMap([lesson, seedling, retired, downgraded], 'Second brain');
+    const root = buildMindMap([lesson, seedling, retired, downgraded], 'Incident memory');
     expect(root.count).toBe(2);
     expect(findNode(root, thoughtId('old'))).toBeUndefined();
     expect(findNode(root, thoughtId('down'))).toBeUndefined();
@@ -257,7 +257,7 @@ describe('maturity and real links (feature 20261002-second-brain-learning-cycle)
   });
 
   it('includeRetired puts them back, marked retired', () => {
-    const root = buildMindMap([lesson, retired, downgraded], 'Second brain', { includeRetired: true });
+    const root = buildMindMap([lesson, retired, downgraded], 'Incident memory', { includeRetired: true });
     expect(root.count).toBe(3);
     expect(findNode(root, thoughtId('old'))?.maturity).toBe('retired');
     expect(findNode(root, thoughtId('down'))?.maturity).toBe('retired');

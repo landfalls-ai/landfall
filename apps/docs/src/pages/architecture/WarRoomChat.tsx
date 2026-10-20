@@ -78,8 +78,8 @@ export function WarRoomChatArchitectureDoc(): React.ReactElement {
             belongs to the person who runs it, not to a second identity.
           </li>
           <li>
-            <strong>The Company second brain.</strong> The scope chip&apos;s sources list labels it
-            Org Memory today, with how many memories are in play, alongside the connected
+            <strong>Incident memory.</strong> The scope chip&apos;s sources list labels it
+            Incident memory, with how many entries are in play, alongside the connected
             integrations and mapped repositories. These are data the room draws on, never an
             author: a memory entry or a telemetry source cannot post to the chat.
           </li>

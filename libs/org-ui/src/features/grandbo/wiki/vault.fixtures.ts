@@ -1,4 +1,4 @@
-// vault.fixtures.ts: one small organization's second brain as a vault, shaped
+// vault.fixtures.ts: one small organization's incident memory as a vault, shaped
 // like specs/20261002-second-brain-vault/contracts/vault.md section 3.
 //
 // The same organization as `learning.fixtures.ts` (a database pool size of
@@ -67,7 +67,7 @@ export const VAULT_PAGES: VaultTreePage[] = [
   page('views/Improvements.base', 'Improvements', 'view', 'Open improvements, as a table in Obsidian.'),
   page(P_CANVAS, 'Architecture', 'canvas', 'The architecture as a canvas in Obsidian.'),
   page('skills/brain-schema/SKILL.md', 'brain-schema', 'skill', 'The layout, the properties and the relation words.'),
-  page(P_SKILL_QUERY, 'brain-query', 'skill', 'Answer from the brain: start at the index, follow links, cite the page.'),
+  page(P_SKILL_QUERY, 'brain-query', 'skill', 'Answer from incident memory: start at the index, follow links, cite the page.'),
   page('skills/brain-health/SKILL.md', 'brain-health', 'skill', 'Read the health report and explain each item.'),
   page('skills/brain-review/SKILL.md', 'brain-review', 'skill', 'A periodic review of what was learned.'),
   page('skills/brain-notes/SKILL.md', 'brain-notes', 'skill', 'Add your own notes without touching generated folders.'),
@@ -147,7 +147,7 @@ const POOL_MARKDOWN = `# ${POOL.title}
 
 ${POOL.summary}
 
-## Why the brain believes this
+## Why incident memory believes this
 
 Three incidents showed the same sequence: the pool size reached zero, readiness failed, and the service restarted until the value was put back. No incident showed checkout-api surviving a pool of zero.
 
@@ -317,7 +317,7 @@ export const INC_47_PAGE: VaultPage = {
 
 const START_MARKDOWN = `# Start here
 
-This is the Company second brain of Acme: what the organization has learned from its incidents, written by Landfall after each one is resolved.
+This is the incident memory of Acme: what the organization has learned from its incidents, written by Landfall after each one is resolved.
 
 - [[index]] lists every page.
 - [[health]] says what needs a look.

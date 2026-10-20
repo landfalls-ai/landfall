@@ -146,7 +146,7 @@ export function renderLesson(ctx: VaultContext, lesson: VaultLesson): VaultFile 
   if (oneLine(lesson.addedByName)) body.push(`Added by a person: ${mdText(lesson.addedByName)}.`, '');
   if (lesson.humanCorrected) body.push('A person corrected this lesson. The learning pass adds support to it and no longer rewrites it.', '');
 
-  body.push('## Why the brain believes this', '');
+  body.push('## Why incident memory believes this', '');
   if (oneLine(lesson.reasoning)) {
     for (const paragraph of mdParagraphs(lesson.reasoning)) body.push(paragraph, '');
   } else {
@@ -340,7 +340,7 @@ export function renderResource(ctx: VaultContext, resource: VaultResource): Vaul
   const body: string[] = [`# ${mdText(title)}`, '', `**Type:** ${mdText(typeWords)}. ${standing(resource)}${seen}${taught} ^${RESOURCE_SUMMARY_BLOCK}`, ''];
   if (oneLine(resource.summary)) for (const paragraph of mdParagraphs(resource.summary)) body.push(paragraph, '');
 
-  body.push('## Why the brain believes it exists', '');
+  body.push('## Why incident memory believes it exists', '');
   if (resource.evidence.length === 0) {
     body.push(`No incident finding is recorded for this resource. It is known from ${originWords(resource.origins)}.`, '');
   } else {

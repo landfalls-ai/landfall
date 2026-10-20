@@ -1,11 +1,11 @@
-// org-memory.e2e.ts: the company second brain, end to end in the real
+// org-memory.e2e.ts: incident memory, end to end in the real
 // production bundle. Began as feature 054 Story 6 (an admin browses, edits and
 // deletes an entry); extended for feature 20261002-second-brain-learning-cycle:
 // a lesson explains itself in its why panel, the Architecture view shows what
-// the brain pieced together and why, Improvements are tracked, and an
+// incident memory pieced together and why, Improvements are tracked, and an
 // incident's postmortem carries its learning review.
 //
-// Extended again for feature 20261002-second-brain-vault: the brain read as a
+// Extended again for feature 20261002-second-brain-vault: incident memory read as a
 // wiki (a lesson, a link from it to the quoted finding on its incident's page,
 // the quick switcher), Download for Obsidian, and the Connect dialog.
 //
@@ -73,7 +73,7 @@ const DOCS_IMAGES = path.join(REPO, 'apps', 'docs', 'public', 'images', 'second-
 /** The API calls the stub answers. The default build calls localhost:3001; nothing ever reaches a server. */
 const API_ROUTES = process.env.E2E_API_ROUTES ?? '**/localhost:3001/**';
 /** The name the stubbed server gives the archive. Not today's date, so the test shows it came from the header. */
-const ARCHIVE_NAME = 'acme-second-brain-2026-09-30.zip';
+const ARCHIVE_NAME = 'acme-incident-memory-2026-09-30.zip';
 /** The smallest valid zip: an empty archive. */
 const EMPTY_ZIP = Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array<number>(18).fill(0)]);
 /** A real postmortem draft, the one scribe's own spec checks the fold against. */
@@ -88,7 +88,7 @@ const ME = {
 
 // The default settings sub-tab ('general') mounts GuestJoinConfig +
 // AdmissionPolicyConfig, which need these shapes to avoid crashing the whole
-// page to a white screen before the second brain is ever reached. Same
+// page to a white screen before incident memory is ever reached. Same
 // fixture shapes as tour.e2e.ts's stubApi. The gate is STUBBED OFF here as a
 // scenario choice (this test never reaches the feed); the shipped default is
 // ON since Main-Context Governance FR-027.
@@ -139,7 +139,7 @@ async function stubApi(page: Page): Promise<Stub> {
       return json({ configured: true, skipped: false, phone: null, timeZone: 'UTC', order: ['email'], secondEmail: null, updatedAt: '2026-10-01T00:00:00.000Z' });
     }
 
-    // ── the second brain as a vault (contracts/vault.md section 3) ──
+    // ── incident memory as a vault (contracts/vault.md section 3) ──
     if (p === '/me/assistants') {
       if (stub.assistantsStatus !== 200) return route.fulfill({ status: stub.assistantsStatus, contentType: 'application/json', body: JSON.stringify({ statusCode: 404, message: 'Cannot GET /me/assistants' }) });
       return json({ assistants: [] });
@@ -162,7 +162,7 @@ async function stubApi(page: Page): Promise<Stub> {
       });
     }
 
-    // ── the second brain (contracts/rest.md sections 1, 3 and 4) ──
+    // ── incident memory (contracts/rest.md sections 1, 3 and 4) ──
     if (p === `${memory}/entries` && method === 'GET') return json({ entries: ENTRIES, canAdminister: true });
     if (p.startsWith(`${memory}/entries/`) && method === 'GET') {
       const id = decodeURIComponent(p.slice(`${memory}/entries/`.length));
@@ -260,16 +260,16 @@ const thoughtNode = (page: Page, title: string) => page.getByRole('button', { na
 // the page turns that off, so a click never races a node that is still travelling.
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
-test.describe('the company second brain', () => {
-  test('a lesson explains itself: why the brain believes it, how it changed, where it was used', async ({ page }) => {
+test.describe('incident memory', () => {
+  test('a lesson explains itself: why incident memory believes it, how it changed, where it was used', async ({ page }) => {
     const stub = await stubApi(page);
     await signIn(page);
 
-    // The second brain is its own top-level destination (`tab=grandbo`) and
+    // Incident memory is its own top-level destination (`tab=grandbo`) and
     // opens as a mind map a person drills into.
     await page.goto(brain());
-    await expect(page.getByRole('heading', { name: 'Company second brain' }).first()).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Mind map centred on Second brain' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Incident memory' }).first()).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Mind map centred on Incident memory' })).toBeVisible();
 
     // Drill: kinds of things, then the thought. The retired thought is not on the map.
     await page.getByRole('button', { name: /^Services: 2 thoughts/ }).click();
@@ -283,7 +283,7 @@ test.describe('the company second brain', () => {
     await expect(why.getByText('Stability', { exact: true })).toBeVisible();
 
     // Why: the reasoning, each finding quoted with its incident, withdrawn evidence marked.
-    const reasons = why.getByRole('region', { name: 'Why the brain believes this' });
+    const reasons = why.getByRole('region', { name: 'Why incident memory believes this' });
     await expect(reasons.getByText(POOL_DETAIL.reasoning as string)).toBeVisible();
     await expect(reasons.getByText(/DB_POOL_SIZE from 20 to 0/)).toBeVisible();
     await expect(reasons.getByRole('link', { name: 'ACME-41: Checkout 5xx after a config change' }).first()).toBeVisible();
@@ -339,7 +339,7 @@ test.describe('the company second brain', () => {
     await signIn(page);
     await page.goto(brain());
     // The views are tabs in the page's one toolbar row; they are links, so each can be opened in a new tab.
-    await page.getByRole('navigation', { name: 'How to show the second brain' }).getByRole('link', { name: 'List', exact: true }).click();
+    await page.getByRole('navigation', { name: 'How to show incident memory' }).getByRole('link', { name: 'List', exact: true }).click();
     await expect(page.getByRole('group', { name: /Mind map/ })).toHaveCount(0);
 
     const rows = page.getByTestId('thought-row');
@@ -370,17 +370,17 @@ test.describe('the company second brain', () => {
     await rows.filter({ hasText: NAT.title }).getByRole('button', { name: new RegExp(NAT.title) }).click();
     await expect(page.getByText('This thought predates self-learning or was added by hand')).toBeVisible();
 
-    await page.getByRole('navigation', { name: 'How to show the second brain' }).getByRole('link', { name: 'Map', exact: true }).click();
+    await page.getByRole('navigation', { name: 'How to show incident memory' }).getByRole('link', { name: 'Map', exact: true }).click();
     await expect(page.getByRole('group', { name: /Mind map/ })).toBeVisible();
   });
 
-  test('the architecture picture lives on the Architecture page, which shows what the brain pieced together, and why', async ({ page }) => {
+  test('the architecture picture lives on the Architecture page, which shows what incident memory pieced together, and why', async ({ page }) => {
     const stub = await stubApi(page);
     await signIn(page);
 
-    // The second brain has four views and no Architecture tab.
+    // Incident memory has four views and no Architecture tab.
     await page.goto(brain());
-    const views = page.getByRole('navigation', { name: 'How to show the second brain' });
+    const views = page.getByRole('navigation', { name: 'How to show incident memory' });
     await expect(views.getByRole('link')).toHaveText(['Map', 'List', 'Wiki', 'Improvements']);
 
     // An old `view=architecture` address follows to the Architecture page, on its Graph view.
@@ -420,7 +420,7 @@ test.describe('the company second brain', () => {
     const panel = details.getByTestId('architecture-panel');
     // The why card inside repeats this pill under a header the panel hides, so the first one is the panel's own.
     await expect(panel.getByText('Assumed from incidents', { exact: true }).first()).toBeVisible();
-    const why = panel.getByRole('region', { name: 'Why the brain believes this' });
+    const why = panel.getByRole('region', { name: 'Why incident memory believes this' });
     await expect(why.getByText(/Order writes from checkout-api time out against payments-db/)).toBeVisible();
     // Two quotes from ACME-47 carry the same reasoning: it is printed once (a
     // second copy would make this locator ambiguous), with both quotes under it.
@@ -484,7 +484,7 @@ test.describe('the company second brain', () => {
     // The one stage with no figure shows a plain hyphen, said aloud as "not recorded".
     await expect(review.getByLabel('not recorded')).toHaveText('-');
 
-    // Two clicks from a lesson to why the brain holds it (SC-005): this is the first.
+    // Two clicks from a lesson to why incident memory holds it (SC-005): this is the first.
     await review.getByRole('link', { name: POOL.title }).click();
     await expect(page.getByRole('complementary', { name: 'The selected thought' }).getByRole('heading', { name: POOL.title })).toBeVisible();
   });
@@ -507,7 +507,7 @@ test.describe('the company second brain', () => {
     });
 
     await page.goto(brain());
-    await expect(page.getByRole('heading', { name: 'Company second brain' }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Incident memory' }).first()).toBeVisible();
 
     await expect(page.getByText('You do not have access to this.')).toBeVisible();
     await expect(page.getByText('forbidden', { exact: true })).not.toBeVisible();
@@ -530,12 +530,12 @@ async function chooseElsewhere(page: Page, item: 'Download for Obsidian' | 'Conn
   await page.getByRole('menuitem', { name: item, exact: true }).click();
 }
 
-test.describe('the company second brain as a wiki', () => {
+test.describe('incident memory as a wiki', () => {
   test('the Wiki view opens at Start here, with the pages on the left and the links on request', async ({ page }) => {
     await stubApi(page);
     await signIn(page);
     await page.goto(brain());
-    await page.getByRole('navigation', { name: 'How to show the second brain' }).getByRole('link', { name: 'Wiki', exact: true }).click();
+    await page.getByRole('navigation', { name: 'How to show incident memory' }).getByRole('link', { name: 'Wiki', exact: true }).click();
     expect(new URL(page.url()).searchParams.get('view')).toBe('wiki');
 
     const article = page.getByTestId('wiki-page');
@@ -724,7 +724,7 @@ test.describe('the company second brain as a wiki', () => {
     expect(new URL(page.url()).searchParams.get('thought')).toBe(POOL.id);
     expect(addressPage(page)).toBeNull();
     const row = page.getByTestId('thought-row').filter({ hasText: POOL.title });
-    await expect(row.getByRole('region', { name: 'Why the brain believes this' })).toBeVisible();
+    await expect(row.getByRole('region', { name: 'Why incident memory believes this' })).toBeVisible();
 
     // Beside the map, the why panel carries the same link.
     await page.goto(brain(`&thought=${POOL.id}`));
@@ -791,9 +791,9 @@ test.describe('the company second brain as a wiki', () => {
     // "Connect" is an item of the "Use elsewhere" menu; the dialog gives the focus back to the menu's button.
     const menu = page.getByRole('button', { name: 'Use elsewhere', exact: true });
     await chooseElsewhere(page, 'Connect');
-    const dialog = page.getByRole('dialog', { name: 'Connect to the Company second brain' });
+    const dialog = page.getByRole('dialog', { name: 'Connect to incident memory' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('The connection reads the Company second brain and cannot change it.')).toBeVisible();
+    await expect(dialog.getByText('The connection reads incident memory and cannot change it.')).toBeVisible();
     // What a connected client can do is an InfoTip, not a list on the dialog. A click pins it open and a second one closes it.
     const canDo = dialog.getByRole('button', { name: 'What a connected client can do' });
     await canDo.click();
@@ -815,7 +815,7 @@ test.describe('the company second brain as a wiki', () => {
     await dialog.getByRole('tab', { name: 'Other' }).click();
     await expect(dialog.getByText('Other agents that support remote MCP servers take the same address.')).toBeVisible();
     await expect(dialog.getByRole('link', { name: 'Connected assistants' })).toHaveAttribute('href', /me=1.*tab=assistants/);
-    await expect(dialog.getByRole('link', { name: 'the connector guide' })).toHaveAttribute('href', /\/integrations\/manager-connector#second-brain$/);
+    await expect(dialog.getByRole('link', { name: 'the connector guide' })).toHaveAttribute('href', /\/integrations\/manager-connector#incident-memory$/);
     // The connector answers on this deployment, so nothing says it is off.
     await expect(dialog.getByText(/switched off/)).toHaveCount(0);
 
@@ -836,7 +836,7 @@ test.describe('the company second brain as a wiki', () => {
     stub.assistantsStatus = 404;
     await page.reload();
     await chooseElsewhere(page, 'Connect');
-    await expect(page.getByRole('dialog', { name: 'Connect to the Company second brain' }).getByText(/The connector is switched off for this deployment/)).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Connect to incident memory' }).getByText(/The connector is switched off for this deployment/)).toBeVisible();
   });
 
   test('on a phone the pages are a drawer and nothing scrolls sideways', async ({ page }) => {
@@ -866,7 +866,7 @@ test.describe('the company second brain as a wiki', () => {
 
 // The pictures in specs/20261002-second-brain-learning-cycle/screens/. Off by
 // default: a normal run should leave the repository as it found it.
-test.describe('screenshots of the second brain (SECOND_BRAIN_SCREENS=1)', () => {
+test.describe('screenshots of incident memory (SECOND_BRAIN_SCREENS=1)', () => {
   test.skip(!process.env.SECOND_BRAIN_SCREENS, 'set SECOND_BRAIN_SCREENS=1 to retake the screenshots');
 
   for (const width of [1280, 400]) {
@@ -888,7 +888,7 @@ test.describe('screenshots of the second brain (SECOND_BRAIN_SCREENS=1)', () => 
 
       // A phone opens the list, so the map is asked for by name.
       await page.goto(brain('&view=map'));
-      await expect(page.getByRole('group', { name: 'Mind map centred on Second brain' })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Mind map centred on Incident memory' })).toBeVisible();
       await shot('map');
 
       // Beside the map, the thought's panel; a phone would open the list, where the panel is inside the row.
@@ -982,7 +982,7 @@ test.describe('screenshots of the wiki (VAULT_SCREENS=1)', () => {
       await page.keyboard.press('Escape');
 
       await chooseElsewhere(page, 'Connect');
-      const connect = page.getByRole('dialog', { name: 'Connect to the Company second brain' });
+      const connect = page.getByRole('dialog', { name: 'Connect to incident memory' });
       // The dialog opens on the address; the picture shows the Claude Code tab, which has the command.
       await expect(connect.getByTestId('connector-address')).toBeVisible();
       await connect.getByRole('tab', { name: 'Claude Code' }).click();
@@ -1020,7 +1020,7 @@ test.describe('pictures for the docs site (DOCS_SCREENS=1)', () => {
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await chooseElsewhere(page, 'Connect');
-    const dialog = page.getByRole('dialog', { name: 'Connect to the Company second brain' });
+    const dialog = page.getByRole('dialog', { name: 'Connect to incident memory' });
     // The picture must show an address a reader can use, never a developer's machine.
     await expect(dialog.getByTestId('connector-address')).not.toContainText('localhost');
     await page.waitForTimeout(300);

@@ -5,23 +5,23 @@
 // Brand pass (2026-08-19) put the Grandbo figure in the page header; the
 // operator took it out again on 2026-10-17, so the header is text only.
 //
-// Second brain pass (operator, 2026-10-02): the destination is called the
-// company second brain, and it opens as a MIND MAP a person drills into
+// Naming pass (operator, 2026-10-02; renamed from "Company second brain" to
+// "Incident memory" on 2026-10-20): it opens as a MIND MAP a person drills into
 // (`SecondBrainMap`, laid out by `mindmap.ts`).
 //
-// Learning pass (feature 20261002-second-brain-learning-cycle): the brain now
+// Learning pass (feature 20261002-second-brain-learning-cycle): incident memory now
 // learns by itself after every incident, with no approval step, so this page is
 // where a person looks into it. Four views, one toggle: the Map and the List of
 // thoughts, each thought opening a why panel (`BeliefWhyPanel`: evidence,
-// reasoning, history, links, uses); the Architecture the brain has pieced
+// reasoning, history, links, uses); the Architecture incident memory has pieced
 // together and why (`ArchitecturePicture`); and the Improvements its reviews
 // recommend (`ImprovementsList`). The view and the open thought are page state
 // kept through the host's query seam, like a settings section, so a view can be
 // linked to: the learning review links a lesson to its thought this way.
 //
 // Vault pass (feature 20261002-second-brain-vault): a fifth view, the Wiki, reads
-// the brain as interlinked pages (`WikiView`), and the toolbar carries the two
-// ways the brain leaves Landfall: Download for Obsidian and Connect
+// incident memory as interlinked pages (`WikiView`), and the toolbar carries the two
+// ways incident memory leaves Landfall: Download for Obsidian and Connect
 // (`VaultActions`). A thought links to its wiki page and a lesson's wiki page
 // links back to its why panel.
 //
@@ -152,7 +152,7 @@ function defaultView(): SecondBrainView {
 export const SECOND_BRAIN_INFO = 'What the organization learned from resolved incidents.';
 
 export function SecondBrainTitleInfo(): React.ReactElement {
-  return <InfoTip label="About the Company second brain">{SECOND_BRAIN_INFO}</InfoTip>;
+  return <InfoTip label="About incident memory">{SECOND_BRAIN_INFO}</InfoTip>;
 }
 
 /** The maturities a person can filter to. Retired has its own switch, in the list. */
@@ -307,8 +307,8 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
     return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [listed, names]);
 
-  // The map is what the brain holds now: retired thoughts are left off it.
-  const root = useMemo(() => buildMindMap(live, 'Second brain'), [live]);
+  // The map is what incident memory holds now: retired thoughts are left off it.
+  const root = useMemo(() => buildMindMap(live, 'Incident memory'), [live]);
   // Looked up in everything, so a retired thought reached by a link still opens.
   const selected = selectedId ? (entries.find((e) => e.id === selectedId) ?? null) : null;
 
@@ -449,7 +449,7 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
         <ToolbarSearch
           value={query}
           onChange={setQuery}
-          label="Search the second brain"
+          label="Search incident memory"
           placeholder="Search thoughts"
         />
         <ToolbarFilter active={filterCount} label="Filter thoughts">
@@ -487,7 +487,7 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
     ) : error ? (
       <ApiErrorNotice
         error={error}
-        fallback="Could not load the company second brain."
+        fallback="Could not load incident memory."
         what="org memory"
       />
     ) : entries.length === 0 ? (

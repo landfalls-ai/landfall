@@ -1,7 +1,7 @@
-// BeliefWhyPanel: one thought, and why the second brain holds it (feature
+// BeliefWhyPanel: one thought, and why incident memory holds it (feature
 // 20261002-second-brain-learning-cycle, User Story 3, FR-019 and FR-021).
 //
-// The brain now learns after every incident with nobody approving anything, so
+// Incident memory now learns after every incident with nobody approving anything, so
 // this panel is where a person checks its work. In reading order: the claim,
 // how far to trust it (maturity, lens, contested), the reasoning and each
 // quoted finding with the incident it came from, what it is connected to, how
@@ -218,12 +218,12 @@ export function BeliefWhyView({
         </p>
       )}
 
-      <section className="sb-why-section" aria-label="Why the brain believes this">
-        <h3 className="sb-why-heading">Why the brain believes this</h3>
+      <section className="sb-why-section" aria-label="Why incident memory believes this">
+        <h3 className="sb-why-heading">Why incident memory believes this</h3>
         {isLoading ? (
           <SkeletonLines count={3} />
         ) : error ? (
-          <ApiErrorNotice error={error} fallback="Could not load why the brain believes this." what="this thought" />
+          <ApiErrorNotice error={error} fallback="Could not load why incident memory believes this." what="this thought" />
         ) : (
           <>
             {detail?.reasoning ? (

@@ -1,6 +1,6 @@
 // ArchitectureMapPage: the ONE Architecture page (specs/20261018-ui-overhaul,
 // T075, FR-029, research R10). Before it there were two surfaces for one subject:
-// this page's list of elements and relationships, and the Company second brain's
+// this page's list of elements and relationships, and incident memory's
 // picture of the same architecture. Now one page holds four views, as line tabs
 // with the active view in the address (`view=graph|list|sources|business`):
 //
@@ -10,7 +10,7 @@
 //   Business  the business-process catalog, only where the feature is on
 //
 // Beneath the tabs sits one toolbar (Find, Types, Legend, and for an administrator
-// one primary Add menu) and, over Graph and List, ONE side panel: why the brain
+// one primary Add menu) and, over Graph and List, ONE side panel: why incident memory
 // believes a resource, its sources, and for an administrator Edit and Delete. It
 // docks beside the view from 1280px of viewport and is a drawer below that.
 //

@@ -1,4 +1,4 @@
-// Dialog.tsx: a modal dialog for the second brain's Connect dialog and quick
+// Dialog.tsx: a modal dialog for incident memory's Connect dialog and quick
 // switcher (feature 20261002-second-brain-vault). The design system's `Modal`
 // closes on Escape and on a click outside; this one also keeps the keyboard
 // inside it, names itself for a screen reader, and gives the focus back to

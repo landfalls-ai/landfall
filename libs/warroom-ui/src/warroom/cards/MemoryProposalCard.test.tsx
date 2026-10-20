@@ -2,7 +2,7 @@
 // this workspace's convention.
 //
 // The card is READ-ONLY since feature 20261002-second-brain-learning-cycle:
-// the second brain learns by itself, proposals are no longer emitted, and a
+// incident memory learns by itself, proposals are no longer emitted, and a
 // past room's proposal stays readable with the decisions recorded at the time.
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';

@@ -561,8 +561,8 @@ export function CliReference(): React.ReactElement {
                   <span className="mono">landfall brain [--q &quot;&lt;words&gt;&quot;]</span>
                 </td>
                 <td>
-                  The Company second brain. Without <span className="mono">--q</span>, what the
-                  brain holds for this room; with it, a search across your organization&apos;s brain
+                  Incident memory. Without <span className="mono">--q</span>, what it holds for
+                  this room; with it, a search across all of your organization&apos;s incident memory
                   (ten matches at most; needs <span className="mono">landfall login</span>).
                 </td>
               </tr>

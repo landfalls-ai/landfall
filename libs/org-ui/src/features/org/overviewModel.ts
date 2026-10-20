@@ -1,5 +1,5 @@
 // overviewModel: the pure part of the Overview home panels. What counts as an
-// open incident, which improvements lead, and how the second brain's thoughts
+// open incident, which improvements lead, and how incident memory's thoughts
 // roll up into a few numbers and a short "what we learned" list. No React and
 // no I/O, so the rules are tested without a render.
 import { isEndedIncidentStatus } from '@landfall/contracts';

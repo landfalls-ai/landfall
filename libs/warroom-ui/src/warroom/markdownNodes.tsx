@@ -58,7 +58,7 @@ export interface MarkdownRenderContext {
 
 /**
  * Optional hooks for a host that renders a document rather than a chat row
- * (the second brain's wiki, feature 20261002-second-brain-vault). They widen
+ * (incident memory's wiki, feature 20261002-second-brain-vault). They widen
  * WHAT is drawn, never HOW SAFELY: a hook hands back React nodes, so no hook
  * can introduce an HTML string; links keep the http(s)-only rule; an `html`
  * token is still shown as its text. With no hooks the output is exactly what
