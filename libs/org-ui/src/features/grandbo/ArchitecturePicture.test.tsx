@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ArchitecturePicture, ArchitecturePictureGraph, edgeSentence, nodeSentence } from './ArchitecturePicture';
-import { ASSUMED_NOTE, ArchitectureWhyView, KNOWN_NOTE, architectureHistoryLabel, groupEvidence, originLabel } from './ArchitectureWhyPanel';
+import { ASSUMED_NOTE, ArchitectureWhyView, EvidenceQuote, KNOWN_NOTE, QUOTE_CLAMP_CHARS, architectureHistoryLabel, groupEvidence, originLabel } from './ArchitectureWhyPanel';
 import { EDGE_CHECKOUT_DB, INC_41, PICTURE, WHY_EDGE, WHY_ELEMENT } from './learning.fixtures';
 
 function render(el: ReactElement, seed?: (client: QueryClient) => void): string {
@@ -252,5 +252,21 @@ describe('words', () => {
     expect(originLabel('some_new-origin')).toBe('Some new origin');
     expect(architectureHistoryLabel('architecture.element.evidence_added')).toBe('Evidence added');
     expect(architectureHistoryLabel('')).toBe('Changed');
+  });
+});
+
+describe('<EvidenceQuote>', () => {
+  it('shows a short finding whole, with no button', () => {
+    const html = renderToStaticMarkup(<EvidenceQuote quote="Pool size was zero." />);
+    expect(html).toBe('<blockquote>“Pool size was zero.”</blockquote>');
+  });
+
+  it('clamps a long finding to its first lines, keeps every word in the page, and offers the rest', () => {
+    const quote = 'checkout-api pods not ready, 22 restarts each. '.repeat(Math.ceil(QUOTE_CLAMP_CHARS / 40));
+    const html = renderToStaticMarkup(<EvidenceQuote quote={quote} />);
+    expect(html).toContain('<blockquote class="sb-quote-clamped">');
+    expect(html).toContain(quote.trim());
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('Show the whole finding');
   });
 });

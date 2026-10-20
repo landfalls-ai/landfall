@@ -747,6 +747,18 @@
 .sb-quote blockquote + blockquote {
   margin-top: 6px;
 }
+/* A long quoted finding (ArchitectureWhyPanel's EvidenceQuote): its first four lines, the rest one press away. */
+.sb-quote blockquote.sb-quote-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+.sb-quote .sb-quote-more {
+  margin-top: 4px;
+  font-size: 12px;
+}
 .sb-quote-meta {
   display: flex;
   flex-wrap: wrap;

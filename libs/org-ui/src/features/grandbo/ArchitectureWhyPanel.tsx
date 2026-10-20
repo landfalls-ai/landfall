@@ -123,7 +123,29 @@ function ConnectionList({ label, empty, items, onSelect }: { label: string; empt
   );
 }
 
-export const ASSUMED_NOTE = 'Incident memory assumed this from what incidents showed. No cloud account or document confirms it yet.';
+/** A quoted finding longer than this shows its first four lines and a button for the rest. */
+export const QUOTE_CLAMP_CHARS = 280;
+
+/**
+ * One quoted finding. A long one is clamped to four lines with CSS, so the whole quote stays in the page
+ * (find in page, a screen reader, the tests) and the button only changes how much is shown.
+ */
+export function EvidenceQuote({ quote }: { quote: string }): React.ReactElement {
+  const [open, setOpen] = React.useState(false);
+  const long = quote.length > QUOTE_CLAMP_CHARS;
+  return (
+    <>
+      <blockquote className={long && !open ? 'sb-quote-clamped' : undefined}>“{quote}”</blockquote>
+      {long && (
+        <button type="button" className="sb-link sb-link--button sb-quote-more" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {open ? 'Show less' : 'Show the whole finding'}
+        </button>
+      )}
+    </>
+  );
+}
+
+export const ASSUMED_NOTE ='Incident memory assumed this from what incidents showed. No cloud account or document confirms it yet.';
 export const KNOWN_NOTE = 'Known from a cloud account or a document. Incidents that showed it are added as evidence.';
 
 export function AssumedPill({ assumed }: { assumed: boolean }): React.ReactElement {
@@ -264,7 +286,7 @@ export function ArchitectureWhyView({
                       {group.reasoning && <p className="sb-why-reasoning">{group.reasoning}</p>}
                       <figure className="sb-quote">
                         {group.quotes.map((q) => (
-                          <blockquote key={`${q.seq}:${q.quote}`}>“{q.quote}”</blockquote>
+                          <EvidenceQuote key={`${q.seq}:${q.quote}`} quote={q.quote} />
                         ))}
                         <figcaption className="sb-quote-meta">
                           <IncidentLink slug={slug} incidentId={group.incidentId} displayId={group.incidentDisplayId} title={group.incidentTitle} />
