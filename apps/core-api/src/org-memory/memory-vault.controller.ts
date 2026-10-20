@@ -1,11 +1,11 @@
 // memory-vault.controller.ts: contracts/vault.md section 3
-// (specs/20261002-second-brain-vault). The Company second brain as a vault,
+// (specs/20261002-second-brain-vault). Incident memory as a vault,
 // for the people of the organization: the Wiki view reads `tree` and `page`,
 // and "Download for Obsidian" reads `archive`.
 //
 // Member-gated, the same guard chain as the member-level memory reads
 // (`OrgMemorySummaryController`): everything in the vault is something a
-// member can already read in the second brain, page by page.
+// member can already read in incident memory, page by page.
 //
 // All three routes are reads. `archive` additionally writes ONE audit record
 // (`memory.vault.exported`): taking the whole brain out of Landfall in one
@@ -53,7 +53,7 @@ export class MemoryVaultController {
       throw new BadRequestException('path must be a path inside the vault');
     }
     const page = await this.vault.page(slug, tenantId, wanted);
-    if ('found' in page) throw new NotFoundException({ message: 'No such page in the second brain.', nearest: page.nearest });
+    if ('found' in page) throw new NotFoundException({ message: 'No such page in incident memory.', nearest: page.nearest });
     return page;
   }
 

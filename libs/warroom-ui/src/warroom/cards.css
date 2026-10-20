@@ -329,7 +329,7 @@
   color: var(--t3);
 }
 
-/* ── What the second brain learned (feature 20261002, FR-008) ───────────
+/* ── What incident memory learned (feature 20261002, FR-008) ───────────
    Informational: a list of lessons with what happened to each, a sentence of
    counts and two links. No button, by design. */
 .wr-card-learned-list {

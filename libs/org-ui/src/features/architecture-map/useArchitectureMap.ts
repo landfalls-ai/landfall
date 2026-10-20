@@ -32,7 +32,7 @@ import {
   type UploadArchitectureDocInput,
 } from '../../api';
 
-/** What the Graph view and the Company second brain both draw. Same key as `grandbo/ArchitecturePicture`, so the cache is shared. */
+/** What the Graph view and incident memory both draw. Same key as `grandbo/ArchitecturePicture`, so the cache is shared. */
 export const architecturePictureKey = (slug: string): readonly unknown[] => ['architecture-picture', slug];
 
 /** Anything that changes the map also changes the picture and what the side panel says about a resource. */

@@ -1,5 +1,5 @@
-// learning.ts: the second brain's learning surface (feature
-// 20261002-second-brain-learning-cycle, contracts/rest.md). The brain learns by
+// learning.ts: incident memory's learning surface (feature
+// 20261002-second-brain-learning-cycle, contracts/rest.md). Incident memory learns by
 // itself after every incident, so every read here exists to let a person ask
 // "why does it believe this": a thought's evidence and history, the review of
 // one incident, the architecture picture and why each part of it is there, and
@@ -117,7 +117,7 @@ export interface MemoryEntryDetail {
   citations: MemoryUse[];
 }
 
-/** Everything behind one thought: why the brain holds it, how it changed, what it connects to, where it was used. */
+/** Everything behind one thought: why incident memory holds it, how it changed, what it connects to, where it was used. */
 export async function getMemoryEntryDetail(slug: string, entryId: string): Promise<MemoryEntryDetail> {
   return fetchJson(`${orgPath(slug)}/memory/entries/${encodeURIComponent(entryId)}`);
 }
@@ -219,7 +219,7 @@ export interface IncidentLearning {
 
 /**
  * `demo`: the room was a demo or practice room. `disabled`: learning is off
- * for the deployment. `before-feature`: the incident closed before the brain
+ * for the deployment. `before-feature`: the incident closed before incident memory
  * learned by itself. `nothing-admitted`: no finding reached the shared context.
  */
 export type LearningEmptyReason = 'demo' | 'disabled' | 'before-feature' | 'nothing-admitted';
@@ -241,7 +241,7 @@ export interface PictureNode {
   humanCorrected: boolean;
   /** For example `['aws']`, `['document']`, `['incident']`, or several. */
   origins: string[];
-  /** True when every origin is `incident`: the brain assumed it, nothing else confirms it. */
+  /** True when every origin is `incident`: incident memory assumed it, nothing else confirms it. */
   assumed: boolean;
   evidenceCount: number;
   incidentCount: number;

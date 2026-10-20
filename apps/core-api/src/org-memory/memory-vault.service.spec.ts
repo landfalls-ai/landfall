@@ -659,15 +659,15 @@ describe('MemoryVaultService.archive (contracts/vault.md section 3)', () => {
     const snapshot = await service.vault('acme', TENANT, { ids: 'include' });
     const archive = await service.archive('acme', TENANT, 'u-dana');
 
-    expect(archive.filename).toBe(`acme-second-brain-${snapshot.generatedAt.slice(0, 10)}.zip`);
+    expect(archive.filename).toBe(`acme-incident-memory-${snapshot.generatedAt.slice(0, 10)}.zip`);
     expect(archive.fileCount).toBe(snapshot.files.length);
     const unzipped = unzipSync(archive.bytes);
     const names = Object.keys(unzipped).filter((n) => !n.endsWith('/'));
     expect(names).toHaveLength(snapshot.files.length);
-    for (const name of names) expect(name.startsWith('acme-second-brain/')).toBe(true);
-    for (const f of snapshot.files) expect(strFromU8(unzipped[`acme-second-brain/${f.path}`])).toBe(f.content);
+    for (const name of names) expect(name.startsWith('acme-incident-memory/')).toBe(true);
+    for (const f of snapshot.files) expect(strFromU8(unzipped[`acme-incident-memory/${f.path}`])).toBe(f.content);
     // The download carries ids: it is the member's own organization.
-    expect(strFromU8(unzipped[`acme-second-brain/${LESSON_PATH}`])).toContain('landfall_id: ');
+    expect(strFromU8(unzipped[`acme-incident-memory/${LESSON_PATH}`])).toContain('landfall_id: ');
 
     expect(audit.record).toHaveBeenCalledTimes(1);
     expect(audit.record).toHaveBeenCalledWith({
@@ -704,6 +704,6 @@ describe('MemoryVaultService.archive (contracts/vault.md section 3)', () => {
     const { service } = setup();
     const archive = await service.archive('acme', TENANT, 'u-dana');
     const names = Object.keys(unzipSync(archive.bytes));
-    expect(names).toEqual(expect.arrayContaining(['acme-second-brain/Start here.md', 'acme-second-brain/AGENTS.md', 'acme-second-brain/.obsidian/types.json']));
+    expect(names).toEqual(expect.arrayContaining(['acme-incident-memory/Start here.md', 'acme-incident-memory/AGENTS.md', 'acme-incident-memory/.obsidian/types.json']));
   });
 });

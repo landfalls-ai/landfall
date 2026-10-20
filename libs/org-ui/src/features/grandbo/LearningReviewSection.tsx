@@ -1,14 +1,14 @@
-// LearningReviewSection: what the second brain learned from one incident, on
+// LearningReviewSection: what incident memory learned from one incident, on
 // that incident's postmortem (feature 20261002-second-brain-learning-cycle,
 // User Story 6, FR-003 and FR-024).
 //
 // The review is written by the learning pass that runs when an incident is
 // resolved. This section only reads it: how we got here, the contributing
 // factors (a set; this section never names a single cause), what went well,
-// how long each stage took, the lessons through four lenses, what the brain
+// how long each stage took, the lessons through four lenses, what incident memory
 // assumed about the architecture, and the recommendations. Every lesson links
-// to its thought in the second brain and every recommendation to Improvements,
-// so a reader is two clicks from why the brain holds something.
+// to its thought in incident memory and every recommendation to Improvements,
+// so a reader is two clicks from why incident memory holds something.
 //
 // `LearningReviewView` is pure, for the string-rendered tests.
 import React, { useEffect, useState } from 'react';
@@ -43,15 +43,15 @@ import './second-brain.css';
 
 // specs/20261018-ui-overhaul T077: one short line, the room is already known not to be resolved.
 export const REVIEW_NONE = 'Learns once resolved.';
-export const REVIEW_PENDING = 'The second brain is still learning from this incident. It usually takes a couple of minutes; this section fills in by itself.';
+export const REVIEW_PENDING = 'Incident memory is still learning from this incident. It usually takes a couple of minutes; this section fills in by itself.';
 /** Asked for a while and still not done: a quiet line and a way to ask again. */
-export const REVIEW_STALLED = 'The second brain has not finished learning from this incident yet.';
+export const REVIEW_STALLED = 'Incident memory has not finished learning from this incident yet.';
 
 /** Why a closed incident taught nothing, by the reason the server gives. Absent reads as nothing admitted. */
 export const REVIEW_EMPTY_COPY: Record<LearningEmptyReason, string> = {
-  demo: 'The second brain does not learn from demo rooms.',
+  demo: 'Incident memory does not learn from demo rooms.',
   disabled: 'Learning is switched off for this deployment.',
-  'before-feature': 'This incident was closed before the second brain started learning by itself.',
+  'before-feature': 'This incident was closed before incident memory started learning by itself.',
   'nothing-admitted': 'Nothing was admitted in this room, so there was nothing to learn from.',
 };
 
@@ -114,7 +114,7 @@ function Lesson({ slug, lesson }: { slug: string; lesson: ReviewLesson }): React
     <li className="lr-card" data-testid="review-lesson">
       <div className="lr-card-head">
         {to ? (
-          <a className="sb-link lr-card-title" href={to} onClick={(e) => handleLinkClick(e, to)} title="Open this thought in the second brain">
+          <a className="sb-link lr-card-title" href={to} onClick={(e) => handleLinkClick(e, to)} title="Open this thought in incident memory">
             {lesson.title}
           </a>
         ) : (
@@ -157,11 +157,11 @@ function ReviewBody({ slug, review }: { slug: string; review: LearningReview }):
   const toImprovements = withQuery(href.grandbo(slug), { view: 'improvements' });
   const newOrKnown = (isNew: boolean): React.ReactElement =>
     isNew ? (
-      <span className="sb-pill sb-pill--seedling" title="The brain did not hold this before. It is an assumption until a cloud account or a document confirms it.">
+      <span className="sb-pill sb-pill--seedling" title="Incident memory did not hold this before. It is an assumption until a cloud account or a document confirms it.">
         new assumption
       </span>
     ) : (
-      <span className="sb-pill" title="The brain already held this. The incident was added as evidence and nothing else about it changed.">
+      <span className="sb-pill" title="Incident memory already held this. The incident was added as evidence and nothing else about it changed.">
         already known
       </span>
     );
@@ -250,7 +250,7 @@ function ReviewBody({ slug, review }: { slug: string; review: LearningReview }):
 
       {(elements.length > 0 || relationships.length > 0) && (
         <div className="lr-block">
-          <h3 className="lr-heading">What the brain assumed about the architecture</h3>
+          <h3 className="lr-heading">What incident memory assumed about the architecture</h3>
           <ul className="lr-cards">
             {elements.map((el, i) => (
               <li key={`el:${el.key}:${i}`} className="lr-card" data-testid="review-element">
@@ -334,7 +334,7 @@ export interface LearningReviewViewProps {
   onCheckAgain?: () => void;
   /** True while that ask is in flight. */
   checking?: boolean;
-  /** The address of this incident's page in the second brain's Wiki view, when the wiki has one. */
+  /** The address of this incident's page in incident memory's Wiki view, when the wiki has one. */
   wikiHref?: string;
 }
 
@@ -345,7 +345,7 @@ export function LearningReviewView({ slug, learning, isLoading = false, error, s
       <div className="doc-section-title">
         Learning review{' '}
         <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-          · what the second brain learned from this incident
+          · what incident memory learned from this incident
         </span>
       </div>
       {isLoading ? (
@@ -358,7 +358,7 @@ export function LearningReviewView({ slug, learning, isLoading = false, error, s
         <>
           {wikiHref && (
             <p className="sb-note" data-testid="review-wiki-link">
-              The Company second brain keeps a page for this incident, with each finding it quotes.{' '}
+              Incident memory keeps a page for this incident, with each finding it quotes.{' '}
               <a className="sb-link" href={wikiHref} onClick={(e) => handleLinkClick(e, wikiHref)}>
                 Open in the wiki
               </a>

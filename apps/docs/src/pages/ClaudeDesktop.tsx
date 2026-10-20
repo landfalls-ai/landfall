@@ -323,7 +323,7 @@ export function ClaudeDesktop(): React.ReactElement {
         <p>
           The rest of the room is one tab away. <strong>Incidents</strong> is the picker above,
           which you can return to at any time. <strong>More</strong> holds the stakeholder updates,
-          read only (approving stays in the war room), and the Company second brain.
+          read only (approving stays in the war room), and incident memory.
         </p>
 
         <h3 id="differs">What differs from the terminal</h3>

@@ -20,7 +20,7 @@
 //
 // Guidance (FR-021's addressing policy replaces feature 20260818-202035's
 // "Beacon answers every message here"): mention @Beacon to ask; a question no
-// one answers gets a reply; past incidents live in the Company second brain.
+// one answers gets a reply; past incidents live in incident memory.
 // specs/20261018-ui-overhaul (T042): that sentence used to be a two-line footer
 // under every composer; it moved to an InfoTip beside the + button, and from there into
 // the Beacon popover of the room bar (`BEACON_ADDRESSING_TIP`), which already holds how

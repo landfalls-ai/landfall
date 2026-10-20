@@ -121,7 +121,7 @@ describe('clusterAvatars', () => {
 describe('scopeSources / scopeChipText', () => {
   it('lists memory in play, each integration and each repo', () => {
     expect(scopeSources(sources).map((s) => s.text)).toEqual([
-      'Second brain · 3 memories in play',
+      'Incident memory · 3 entries in play',
       'Datadog (prod)',
       'landfalls-ai/landfall',
     ]);
@@ -358,7 +358,7 @@ describe('<RoomBar> — the popovers', () => {
     const html = renderToStaticMarkup(<BeaconPopover state="idle" listening />);
     expect(html).toContain('data-testid="room-bar-beacon-tip"');
     expect(html).toContain(BEACON_ADDRESSING_TIP);
-    expect(BEACON_ADDRESSING_TIP).toBe('@Beacon answers when asked or when a question goes unanswered. Past incidents live in the Company second brain.');
+    expect(BEACON_ADDRESSING_TIP).toBe('@Beacon answers when asked or when a question goes unanswered. Past incidents live in incident memory.');
     expect(infoTipWordCount(BEACON_ADDRESSING_TIP)).toBeLessThanOrEqual(INFOTIP_MAX_WORDS);
     expect(BEACON_ADDRESSING_TIP).not.toContain('answers every message');
     // Read-only viewers read it too: it is information, not a control.
@@ -386,7 +386,7 @@ describe('<RoomBar> — the popovers', () => {
     expect(html).toContain('data-testid="room-bar-scope-pop"');
     expect(html).toContain('checkout-api');
     expect(html).toContain('aria-label="Remove checkout-api"'); // the same onDetach
-    expect(html).toContain('Second brain · 3 memories in play');
+    expect(html).toContain('Incident memory · 3 entries in play');
     expect(html).toContain('Datadog (prod)');
     expect(html).toContain('landfalls-ai/landfall');
   });
@@ -396,7 +396,7 @@ describe('<RoomBar> — the popovers', () => {
       <ScopePopover attachments={attachments} sources={scopeSources(sources)} readOnly onDetach={() => undefined} />,
     );
     expect(html).toContain('checkout-api'); // the chip is still there
-    expect(html).toContain('Second brain · 3 memories in play');
+    expect(html).toContain('Incident memory · 3 entries in play');
     expect(html).not.toContain('wr-ctxstrip-remove');
   });
 

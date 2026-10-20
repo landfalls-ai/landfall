@@ -1,4 +1,4 @@
-// brain.ts: argument validation for the second brain's four reads
+// brain.ts: argument validation for incident memory's four reads
 // (specs/20261002-second-brain-vault, contracts/vault.md section 4).
 //
 // Pure, like `closed-list.ts`: the dispatcher validates here, BEFORE the

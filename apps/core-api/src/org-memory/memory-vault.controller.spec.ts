@@ -26,7 +26,7 @@ function setup(over: Record<string, jest.Mock> = {}) {
   const vault = {
     tree: jest.fn(async () => ({ generatedAt: '2026-10-02T16:00:00.000Z', org: { slug: 'acme', name: 'Acme' }, pages: [], links: [] })),
     page: jest.fn(async () => PAGE),
-    archive: jest.fn(async () => ({ bytes: new Uint8Array([80, 75, 5, 6]), filename: 'acme-second-brain-2026-10-02.zip', fileCount: 27 })),
+    archive: jest.fn(async () => ({ bytes: new Uint8Array([80, 75, 5, 6]), filename: 'acme-incident-memory-2026-10-02.zip', fileCount: 27 })),
     ...over,
   };
   const prisma = { userIdentity: { findFirst: jest.fn(async () => ({ userId: 'u-resolved' })) } };
@@ -110,7 +110,7 @@ describe('MemoryVaultController', () => {
     const error = await controller.page('acme', TENANT, 'lessons/Aa.md').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NotFoundException);
     expect((error as NotFoundException).getStatus()).toBe(404);
-    expect((error as NotFoundException).getResponse()).toEqual({ message: 'No such page in the second brain.', nearest });
+    expect((error as NotFoundException).getResponse()).toEqual({ message: 'No such page in incident memory.', nearest });
   });
 
   it('archive sends a zip with the contract\'s headers and names the actor', async () => {
@@ -120,7 +120,7 @@ describe('MemoryVaultController', () => {
     expect(vault.archive).toHaveBeenCalledWith('acme', TENANT, 'u-dana');
     expect(res.statusCode).toBe(200);
     expect(headers['Content-Type']).toBe('application/zip');
-    expect(headers['Content-Disposition']).toBe('attachment; filename="acme-second-brain-2026-10-02.zip"');
+    expect(headers['Content-Disposition']).toBe('attachment; filename="acme-incident-memory-2026-10-02.zip"');
     expect(headers['Content-Length']).toBe('4');
     expect(Buffer.isBuffer(res.body)).toBe(true);
     expect([...res.body!]).toEqual([80, 75, 5, 6]);

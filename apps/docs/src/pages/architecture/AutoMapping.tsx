@@ -196,7 +196,7 @@ export function AutoMappingArchitectureDoc(): React.ReactElement {
         </p>
         <p>
           Incidents add to the same map. After an incident is resolved, the{' '}
-          <a href="/architecture/org-memory">Company second brain</a>&apos;s learning pass writes
+          <a href="/architecture/org-memory">Incident memory</a>&apos;s learning pass writes
           the resources and dependencies the incident revealed as assumed from that incident, and
           for an element the map already holds it only adds the incident as evidence.
         </p>
@@ -271,7 +271,7 @@ export function AutoMappingArchitectureDoc(): React.ReactElement {
         <h2 id="agents">What an agent sees</h2>
         <p>
           Beacon reads the map through the same <span className="mono">query_org_memory</span>{' '}
-          call it uses for the second brain, where architecture elements come back beside lessons.
+          call it uses for incident memory, where architecture elements come back beside lessons.
           A component a person pins to an incident goes further: its dependencies and its
           confirmed repository mapping reach the investigation directly. See{' '}
           <a href="/architecture/investigation-context#component">What the investigation knows</a>.

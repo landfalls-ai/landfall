@@ -83,25 +83,25 @@ describe('RelatedIncidentsCard (FR-029)', () => {
   });
 });
 
-// Feature 20261002-second-brain-learning-cycle (FR-025): when a room opens the
-// second brain offers up to three lessons it already holds, on this same card.
-describe('RelatedIncidentsCard: lessons the second brain offers (contracts/rest.md section 5)', () => {
+// Feature 20261002-second-brain-learning-cycle (FR-025): when a room opens
+// incident memory offers up to three lessons it already holds, on this same card.
+describe('RelatedIncidentsCard: lessons incident memory offers (contracts/rest.md section 5)', () => {
   const BELIEFS = [
     { entryId: 'e-pool', title: 'A connection pool of zero crash-loops checkout-api', summary: 'Readiness fails until the setting is reverted.', maturity: 'established', corroborations: 3 },
     { entryId: 'e-canary', title: 'The canary gate only checks global 5xx', summary: 'A regional failure passes.', maturity: 'seedling', corroborations: 1 },
   ];
 
-  it('lists each offered lesson with how far the brain trusts it', () => {
+  it('lists each offered lesson with how far incident memory trusts it', () => {
     const html = render(<RelatedIncidentsCard candidates={CANDIDATES} beliefs={BELIEFS} orgSlug="acme" />);
     expect((html.match(/data-testid="offered-belief"/g) ?? []).length).toBe(2);
-    expect(html).toContain('What the second brain already holds that may apply. Check it against this incident.');
+    expect(html).toContain('What incident memory already holds that may apply. Check it against this incident.');
     expect(html).toContain('A connection pool of zero crash-loops checkout-api');
     expect(html).toContain('>established, 3 incidents<');
     expect(html).toContain('>seedling, 1 incident<');
     expect(html).toContain('Readiness fails until the setting is reverted.');
   });
 
-  it('links a lesson to its thought when the host has a second brain', () => {
+  it('links a lesson to its thought when the host has a incident memory', () => {
     const host = warRoomHost();
     configureWarRoomUi({ ...host, href: { ...host.href, grandbo: (slug) => `/?org=1&slug=${slug}&tab=grandbo` } });
     const html = render(<RelatedIncidentsCard candidates={[]} beliefs={BELIEFS} orgSlug="acme" />);

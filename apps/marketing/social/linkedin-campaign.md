@@ -277,7 +277,7 @@ First comment:
 >
 > In Landfall the timeline is the record. Every finding, chart, decision and handoff landed there once, in the order it happened, under the person or agent it came from. The Postmortem tab folds that record into a draft, with no model writing it, and the root cause comes only from findings the room admitted. A guess that was never admitted cannot become the official cause.
 >
-> After the room is resolved, the Company second brain reads the admitted findings and writes what it learned, with the evidence behind every belief. An admin can correct or retire any of it.
+> After the room is resolved, incident memory reads the admitted findings and writes what it learned, with the evidence behind every belief. An admin can correct or retire any of it.
 >
 > The record outlives the laptops.
 
@@ -415,7 +415,7 @@ would mix with the pre-registered paid codes.
 
 Every rule in `x-post-queue.md` applies here too: the one-liner verbatim, "coding agent" before
 "favorite harness", the gate scoped to what responders' agents share and never to Beacon's posts,
-agents cast no vote, "Company second brain" by name, Claude only for the brief, the install line in
+agents cast no vote, "Incident memory" by name, Claude only for the brief, the install line in
 full, suggest only, "incident response" never "incident management", no price or plan or "free",
 no "replaces", no "AI SRE" as a label for Landfall, no em or en dash, codes from the codebook or
 none. In addition: no video; no engagement pods and no "agree?" endings; nobody is tagged who did

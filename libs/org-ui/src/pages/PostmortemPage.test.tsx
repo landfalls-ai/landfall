@@ -405,7 +405,7 @@ describe('<PostmortemPage> carries the learning review', () => {
     const section = html.indexOf('data-testid="learning-review"');
     expect(section).toBeGreaterThan(html.indexOf('>Established findings'));
     expect(section).toBeLessThan(html.indexOf('<div class="doc-section-title">Participants</div>'));
-    expect(html).toContain('The second brain is still learning from this incident.');
+    expect(html).toContain('Incident memory is still learning from this incident.');
   });
 
   it('the record still renders while the review is loading', () => {

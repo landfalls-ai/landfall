@@ -80,7 +80,7 @@ export function dailyCap(limits: AiLimits, kind: AiCallKind): number {
 const NOUN: Record<AiCallKind, string> = {
   diagnosis: 'investigations',
   chat: 'chat replies from Beacon',
-  learning: 'second brain learning passes',
+  learning: 'incident memory learning passes',
   architecture_ingest: 'architecture document reads',
   embedding: 'memory lookups',
 };

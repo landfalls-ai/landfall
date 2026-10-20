@@ -382,8 +382,8 @@ export function ClaudeCode(): React.ReactElement {
                 <td><strong>More</strong></td>
                 <td>
                   Comms, the stakeholder updates and whether they were sent (read only; approving
-                  stays in the war room), and Brain, past incidents like this one from the Company
-                  second brain.
+                  stays in the war room), and incident memory: what it holds on past incidents like
+                  this one.
                 </td>
               </tr>
             </tbody>

@@ -109,7 +109,7 @@ describe('<ImprovementsListView> side panel', () => {
     expect(text(html)).toContain('Owner Checkout team');
     expect(html).toContain('href="https://tracker.example.com/CHK-812" target="_blank" rel="noopener noreferrer"');
     expect(text(html)).toContain('Priority Priority 1');
-    // The source: its lesson links to its thought on the second brain page.
+    // The source: its lesson links to its thought on the incident memory page.
     expect(html).toContain(`href="/?org=1&amp;slug=acme&amp;tab=grandbo&amp;thought=${POOL.id}"`);
     expect(html).toContain(POOL.title);
     expect(html).toContain('>Edit</button>');

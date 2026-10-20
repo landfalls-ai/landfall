@@ -566,7 +566,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(connected.provider.tokensValue?.access_token).not.toBe(sessionA);
     });
 
-    it('advertises exactly the seventeen reads (054 added get_org_history; 081 adds closed history + the two memory reads; 20260906-204144-data-source-sdk adds the two signal tools; 20261002-second-brain-vault adds the four second brain reads), and NO capability that changes state (SC-007)', async () => {
+    it('advertises exactly the seventeen reads (054 added get_org_history; 081 adds closed history + the two memory reads; 20260906-204144-data-source-sdk adds the two signal tools; 20261002-second-brain-vault adds the four incident memory reads), and NO capability that changes state (SC-007)', async () => {
       const { tools } = await client.listTools();
       expect(tools).toHaveLength(17);
       expect(tools.map((t) => t.name).sort()).toEqual(
@@ -1139,10 +1139,10 @@ describe('hosted manager connector (feature 042) — end to end', () => {
     // specs/20261002-second-brain-vault (contracts/vault.md section 4). The
     // same reads are covered in-process, with a 500 lesson brain for the size
     // limits, by `src/mcp-gateway/incident-reader.brain.spec.ts`.
-    it('reads the second brain by page path: index, search, read and recent changes, with no raw id (SC-003, SC-004)', async () => {
+    it('reads incident memory by page path: index, search, read and recent changes, with no raw id (SC-003, SC-004)', async () => {
       const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
       // The overview: the top-level pages, and each folder with its count and
-      // its first pages. One representation, bounded however large the brain.
+      // its first pages. One representation, bounded however large incident memory.
       const index = toolBody(await client.callTool({ name: 'brain_index', arguments: {} }));
       const top = index.top as Array<{ path: string; kind: string }>;
       expect(top.map((p) => p.path)).toEqual(expect.arrayContaining(['Start here.md', 'AGENTS.md', 'index.md']));
@@ -1161,7 +1161,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
         expect.arrayContaining([
           'lessons/payments-api database failovers.md',
           'lessons/CDN vendor config drift.md',
-          // A retired belief stays in the brain, marked.
+          // A retired belief stays in incident memory, marked.
           'lessons/legacy queue backlog.md',
         ]),
       );
@@ -1209,7 +1209,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect((changes.changes as unknown[]).length).toBeLessThanOrEqual(5);
     });
 
-    it("offers the second brain's skills as prompts to a client that supports prompts (FR-014)", async () => {
+    it("offers incident memory's skills as prompts to a client that supports prompts (FR-014)", async () => {
       const { prompts } = await promptsOf(client).listPrompts();
       expect(prompts.map((p) => p.name)).toEqual(['brain-query', 'brain-health', 'brain-review']);
       const prompt = await promptsOf(client).getPrompt({ name: 'brain-query' });
@@ -1220,9 +1220,9 @@ describe('hosted manager connector (feature 042) — end to end', () => {
 
     it('an incident-scoped grant is refused both memory reads and sees at most its incident in the closed list (FR-014)', async () => {
       const pinned = (await connectClient(baseUrl, slugC, sessionC, { incidentNumber: 2 })).client;
-      // specs/20261002-second-brain-vault: the brain spans every incident of the
+      // specs/20261002-second-brain-vault: incident memory spans every incident of the
       // organization, so the four brain reads are refused the same way, and
-      // none of the brain's prompts is offered.
+      // none of incident memory's prompts is offered.
       for (const [name, args] of [
         ['brain_index', {}],
         ['brain_search', { query: 'payments' }],

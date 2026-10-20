@@ -19,7 +19,7 @@ const SECTION_SUMMARY: Record<DocPage['section'], string> = {
   'Triggering integrations':
     'Every way an incident opens by itself, from an alert sent by CloudWatch, Datadog, PagerDuty, GitHub, Alertmanager and others to Landfall’s own heartbeat and vendor status checks.',
   Architecture:
-    'The design behind stakeholder updates, shared context, the chat, the investigation’s context, your terminal, the Company second brain, architecture mapping, integrations and data sources.',
+    'The design behind stakeholder updates, shared context, the chat, the investigation’s context, your terminal, incident memory, architecture mapping, integrations and data sources.',
   Reference: 'Canvas widget types, the Source SDK, heartbeats and the landfall CLI.',
   Legal: 'The privacy notice.',
 };

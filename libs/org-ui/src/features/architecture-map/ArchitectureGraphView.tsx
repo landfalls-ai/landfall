@@ -1,7 +1,7 @@
 // ArchitectureGraphView: the Graph view of the one Architecture page
 // (specs/20261018-ui-overhaul, T075, FR-029, research R10).
 //
-// The picture is the one the Company second brain drew until this change: solid
+// The picture is the one incident memory drew until this change: solid
 // boxes are known from a cloud account or a document, dashed boxes are assumed
 // from incidents, an arrow points from a resource to what it depends on. WHAT is
 // drawn and WHERE come from `grandbo/architectureLayout.ts` (pure, tested) and

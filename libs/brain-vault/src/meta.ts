@@ -70,10 +70,10 @@ export function renderLog(ctx: VaultContext, files: readonly VaultFile[]): Vault
   const lines = [
     '# Log',
     '',
-    'What changed in the brain, newest first. Each entry is one change to one page, under a heading of the form `## [YYYY-MM-DD] action | page title`. The actions are: learned, recorded, added by a person, supported again, refined, replaced, contested, evidence withdrawn, corrected by a person, retired, back in force, and reviewed (an incident got its learning review).',
+    'What changed in incident memory, newest first. Each entry is one change to one page, under a heading of the form `## [YYYY-MM-DD] action | page title`. The actions are: learned, recorded, added by a person, supported again, refined, replaced, contested, evidence withdrawn, corrected by a person, retired, back in force, and reviewed (an incident got its learning review).',
     '',
   ];
-  if (entries.length === 0) lines.push('Nothing has changed yet: the brain holds no lesson and no reviewed incident.', '');
+  if (entries.length === 0) lines.push('Nothing has changed yet: incident memory holds no lesson and no reviewed incident.', '');
   for (const entry of entries) {
     lines.push(`## [${day(entry.at) || '0000-00-00'}] ${entry.action} | ${mdText(entry.title)}`);
     lines.push(`${ctx.wiki(entry.path, entry.title)}${entry.note ? `: ${mdText(entry.note)}` : ''}`, '');
@@ -154,7 +154,7 @@ export function renderHealth(ctx: VaultContext, entityFiles: readonly VaultFile[
   );
   section(
     'Resources assumed from one incident only',
-    'A resource the brain knows only from incidents, and from a single one. It is an assumption, not a fact about the architecture.',
+    'A resource incident memory knows only from incidents, and from a single one. It is an assumption, not a fact about the architecture.',
     'a second incident that names the resource, an inventory pass that finds it, or a document that describes it.',
     thinResources.map((r) => `- ${ctx.resourceLink(r.id)}`),
   );
@@ -172,8 +172,8 @@ export function renderHealth(ctx: VaultContext, entityFiles: readonly VaultFile[
 
 const FOLDER_ORDER = ['lessons', 'resources', 'incidents', 'improvements', 'notes', 'views', 'maps', 'skills'];
 const FOLDER_WORDS: Record<string, string> = {
-  lessons: 'What the brain believes, one page per lesson. Retired lessons stay, marked.',
-  resources: 'The architecture the brain has pieced together, one page per resource.',
+  lessons: 'What incident memory believes, one page per lesson. Retired lessons stay, marked.',
+  resources: 'The architecture incident memory has pieced together, one page per resource.',
   incidents: 'Incidents that have a learning review, each with its findings quoted.',
   improvements: 'Recommendations from learning reviews, tracked until someone does them.',
   notes: "People's own notes. Landfall generates nothing here except the README.",
@@ -192,7 +192,7 @@ export function renderIndex(ctx: VaultContext, files: readonly VaultFile[], redi
   const lines: string[] = [
     '# Index',
     '',
-    `Every page of the Company second brain of ${mdText(ctx.input.org.name)}, one line each, grouped by folder. ${plural(listed.length + 1, 'page')}, generated ${dayTime(ctx.input.generatedAt) || 'at an unknown time'}.`,
+    `Every page of the incident memory of ${mdText(ctx.input.org.name)}, one line each, grouped by folder. ${plural(listed.length + 1, 'page')}, generated ${dayTime(ctx.input.generatedAt) || 'at an unknown time'}.`,
     '',
     '## Start',
     '',
@@ -225,13 +225,13 @@ export function renderStart(ctx: VaultContext): VaultFile {
   const lines: string[] = [
     '# Start here',
     '',
-    `This vault is the Company second brain of ${org}: what the organization has learned from its incidents, written as pages that link to each other. Landfall generated it on ${dayTime(ctx.input.generatedAt) || 'an unknown date'}. Nobody maintains it by hand. After every incident a learning pass reads the findings the room admitted and updates the brain, and this vault is a rendering of what the brain holds.`,
+    `This vault is the incident memory of ${org}: what the organization has learned from its incidents, written as pages that link to each other. Landfall generated it on ${dayTime(ctx.input.generatedAt) || 'an unknown date'}. Nobody maintains it by hand. After every incident a learning pass reads the findings the room admitted and updates incident memory, and this vault is a rendering of what incident memory holds.`,
     '',
     empty
-      ? 'The brain is empty so far. Lessons, resources, incidents and improvements appear here after the first incident is closed and reviewed.'
+      ? 'Incident memory is empty so far. Lessons, resources, incidents and improvements appear here after the first incident is closed and reviewed.'
       : `It holds ${plural(live, 'lesson')} in force${retired > 0 ? ` and ${retired} retired` : ''}, ${plural(ctx.resources.length, 'resource')}, ${plural(ctx.incidents.length, 'reviewed incident')} and ${plural(ctx.improvements.length, 'improvement')}.`,
     '',
-    `[Open the Company second brain in Landfall](${ctx.brainUrl()})`,
+    `[Open incident memory in Landfall](${ctx.brainUrl()})`,
     '',
     '## Where to go',
     '',
@@ -322,7 +322,7 @@ export function renderSchema(ctx: VaultContext): VaultFile {
   const lines: string[] = [
     '# AGENTS.md: how this vault is laid out',
     '',
-    `This vault is the Company second brain of ${org}, rendered by Landfall on ${dayTime(ctx.input.generatedAt) || 'an unknown date'}. It is a projection: Landfall's own store is the source of truth, and every page outside \`notes/\` is generated from it. Read this file before you answer from the vault, automate over it, or add to it.`,
+    `This vault is the incident memory of ${org}, rendered by Landfall on ${dayTime(ctx.input.generatedAt) || 'an unknown date'}. It is a projection: Landfall's own store is the source of truth, and every page outside \`notes/\` is generated from it. Read this file before you answer from the vault, automate over it, or add to it.`,
     '',
     '## Layout',
     '',
@@ -333,7 +333,7 @@ export function renderSchema(ctx: VaultContext): VaultFile {
     '| `index.md` | Every page, one line each, grouped by folder. Start a search here. |',
     '| `log.md` | What changed, newest first. |',
     '| `health.md` | A rule-based report of what needs attention. |',
-    '| `lessons/<Title>.md` | One page per lesson the brain holds, retired ones included. A renamed lesson also leaves a one-line redirect page at each earlier name. |',
+    '| `lessons/<Title>.md` | One page per lesson incident memory holds, retired ones included. A renamed lesson also leaves a one-line redirect page at each earlier name. |',
     '| `resources/<key>.md` | One page per resource: service, component, data store or external dependency. |',
     '| `incidents/<Display id> <Title>.md` | One page per incident that has a learning review, with its findings quoted. |',
     '| `improvements/<Title>.md` | One page per tracked recommendation. |',
@@ -345,7 +345,7 @@ export function renderSchema(ctx: VaultContext): VaultFile {
     '',
     '## What is generated and what is a person\'s',
     '',
-    '- **Generated: never edit.** Every file outside `notes/`. Each download replaces these files, so an edit is lost the next time the vault is refreshed. To change what a lesson says, change it in Landfall (an administrator can correct or retire a lesson), or let the next incident teach the brain.',
+    '- **Generated: never edit.** Every file outside `notes/`. Each download replaces these files, so an edit is lost the next time the vault is refreshed. To change what a lesson says, change it in Landfall (an administrator can correct or retire a lesson), or let the next incident teach incident memory.',
     '- **A person\'s: `notes/`.** Landfall writes only `notes/README.md` there. Everything else in `notes/` belongs to whoever wrote it and is left alone by a refresh, as long as the generated folders are replaced and `notes/` is kept.',
     '- **Names are stable.** A page keeps its file name while its title does not change. When a lesson is reworded its file is renamed. Its earlier titles are kept in `aliases`, which Obsidian uses for search and link completion, and a one-line page with `type: redirect` is left at each earlier name and links to the lesson. So a link written to the earlier name, for example from `notes/`, opens the redirect page, one step from the lesson. No redirect page is written where another page now has that name, or for an earlier name that carried a ` (2)` suffix. A redirect page is not listed in `index.md`, not counted as a lesson, and filtered out of the table views.',
     '- **File names.** The characters `* " \\ / < > : | ? # ^ [ ]` and the backtick become a space, typographic dashes and quotation marks are written as `-` and `\'` and an ellipsis is dropped, characters that cannot be seen (direction marks, zero-width characters) are removed, runs of spaces collapse, a trailing `.md` in a title is dropped, and a name is at most 120 characters and 200 bytes. Two pages that would share a name get ` (2)`, ` (3)`, the oldest keeping the plain name.',
@@ -376,7 +376,7 @@ export function renderSchema(ctx: VaultContext): VaultFile {
     '',
     '## The maturity ladder',
     '',
-    'Maturity is derived every time the brain is read. It is never typed in, so it cannot go stale.',
+    'Maturity is derived every time incident memory is read. It is never typed in, so it cannot go stale.',
     '',
     '| Maturity | Rule |',
     '|---|---|',

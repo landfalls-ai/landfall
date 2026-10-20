@@ -22,7 +22,7 @@
 //      redacts and then ASSERTS that no raw identifier or credential escaped.
 //
 //   3c. ORGANIZATION-WIDE ONLY (feature 081, specs/20261002-second-brain-vault):
-//      the two memory reads and the four second brain reads span every
+//      the two memory reads and the four incident memory reads span every
 //      incident of the organization, so a session pinned to one incident is
 //      refused, before the reader is touched.
 //
@@ -322,10 +322,10 @@ export async function dispatchTool(
     return ok(await reader.queryMemory(scope, topic.topic));
   }
 
-  // specs/20261002-second-brain-vault: the second brain's pages. Org-wide
+  // specs/20261002-second-brain-vault: incident memory's pages. Org-wide
   // reads, so an incident-scoped grant is refused BEFORE the reader is
   // touched, with the same fixed text as the two memory reads above and for
-  // the same reason: the brain spans every incident of the organization, and
+  // the same reason: incident memory spans every incident of the organization, and
   // a grant pinned to one incident was given no view of the others. Arguments
   // are validated purely, also before the reader. What comes back was
   // rendered with internal ids omitted; it goes through `ok()` like every

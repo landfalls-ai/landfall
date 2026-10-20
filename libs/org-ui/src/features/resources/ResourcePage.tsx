@@ -1,8 +1,8 @@
 // ResourcePage — feature 20260921-112107 (resource identity, US3). The
 // organisation's page for ONE entity: what it is, the architecture element it
 // matches, the incidents triggered about it, the incidents in which a widget
-// read it (each widget linking straight to its card), and a pointer into the
-// Company second brain. Reached by link from an entity chip, never browsed:
+// read it (each widget linking straight to its card), and a pointer into
+// incident memory. Reached by link from an entity chip, never browsed:
 // without a `resource` key it says so and lists nothing.
 //
 // specs/20261018-ui-overhaul (T076): the header is the entity chip (and the
@@ -146,7 +146,7 @@ export function ResourcePage({ slug, resourceKey }: ResourcePageProps): React.Re
           )}
           <section className="rp-section" data-rp-section="memory">
             <a className="rp-memory" href={grandbo} onClick={(e) => handleLinkClick(e, grandbo)}>
-              Open in Company second brain
+              Open in incident memory
             </a>
           </section>
         </>

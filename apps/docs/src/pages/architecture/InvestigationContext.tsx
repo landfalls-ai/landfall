@@ -162,19 +162,19 @@ export function InvestigationContextArchitectureDoc(): React.ReactElement {
         <h2 id="memory">The memory loop</h2>
         <p>
           Two things connect an incident to the{' '}
-          <a href="/architecture/org-memory">Company second brain</a>: what it learns when the
+          <a href="/architecture/org-memory">Incident memory</a>: what it learns when the
           incident ends, and what it offers when an investigation starts.
         </p>
         <p>
           When the incident is resolved, a learning pass reads the findings the room admitted to
-          its shared context and writes what they taught into the second brain, with no accept
-          step. The room then shows one card, &ldquo;The second brain learned from this
+          its shared context and writes what they taught into incident memory, with no accept
+          step. The room then shows one card, &ldquo;Incident memory learned from this
           incident&rdquo;. It lists each lesson with what happened to it (new, corroborated,
           refined, contested or superseded), counts the architecture assumptions and the
-          improvements, and links to the second brain and to this incident&apos;s learning review
+          improvements, and links to incident memory and to this incident&apos;s learning review
           on its postmortem. The card has no buttons: an admin corrects or retires a lesson
-          afterwards, on the second brain&apos;s own page. When nothing new came out of the
-          incident, the card says so. Proposal cards from rooms resolved before the second brain
+          afterwards, on incident memory&apos;s own page. When nothing new came out of the
+          incident, the card says so. Proposal cards from rooms resolved before incident memory
           learned on its own stay in those rooms, read-only.
         </p>
         <figure>
@@ -183,24 +183,24 @@ export function InvestigationContextArchitectureDoc(): React.ReactElement {
               <div className="dot3" />
               <div className="dot3" />
               <div className="dot3" />
-              <div className="url">Acme · Company second brain · Wiki</div>
+              <div className="url">Acme · Incident memory · Wiki</div>
             </div>
             <img
               src="/images/second-brain/wiki-lesson.jpg"
-              alt="The Company second brain page for the sample organization Acme, on its Wiki tab. The lesson A connection pool of zero crash-loops checkout-api is open in the middle with its properties: type lesson, lens stability, maturity established, incident count 3, and the incidents ACME-41 and ACME-47. On the left is the page tree with Lessons open; on the right are the pages it is linked from, the pages it links to and a local graph."
+              alt="Incident memory page for the sample organization Acme, on its Wiki tab. The lesson A connection pool of zero crash-loops checkout-api is open in the middle with its properties: type lesson, lens stability, maturity established, incident count 3, and the incidents ACME-41 and ACME-47. On the left is the page tree with Lessons open; on the right are the pages it is linked from, the pages it links to and a local graph."
               loading="lazy"
             />
           </div>
           <figcaption>
-            A lesson the learning pass wrote, read in the second brain&apos;s Wiki view. Its
+            A lesson the learning pass wrote, read in incident memory&apos;s Wiki view. Its
             properties name the incidents it rests on.
           </figcaption>
         </figure>
         <p>
           At the start of every investigation, up to three related past incidents are shown as a
           card, labeled plainly as something to test, not as an established match. The same card
-          can list up to three lessons the second brain already holds that look relevant, each
-          with how far the brain trusts it and a link to why it is held. Related and Not related
+          can list up to three lessons incident memory already holds that look relevant, each
+          with how far incident memory trusts it and a link to why it is held. Related and Not related
           controls record a person&apos;s judgment on each candidate incident, and that judgment
           feeds back into how future incidents get matched, so the room&apos;s own memory gets more
           accurate the more it is used.
@@ -236,7 +236,7 @@ export function InvestigationContextArchitectureDoc(): React.ReactElement {
           A model guessing which repository or service an incident is about guesses differently
           for every agent in the room. Making the scope something a person states, once, as an
           attributed event, gives every agent the same answer and puts a name against it. Learning
-          only from admitted findings keeps the second brain to what the room actually agreed on.
+          only from admitted findings keeps incident memory to what the room actually agreed on.
         </p>
 
         <h2 id="not-yet">What is not here yet</h2>

@@ -103,7 +103,7 @@ section 6, org1 the three pre-registered organic posts in the queue.
 | 5 | Wed 9 Dec | Q6 self-hosted observability | `apps/docs/public/images/grafana/` (pick one) | docs |
 | 5 | Thu 10 Dec | N3 llms.txt | none | docs |
 | 6 | Tue 15 Dec | Q11 why now, or Q7 the brief from Claude if Q11 went out on 25 Nov | none | none |
-| 6 | Wed 16 Dec | Q5 the second brain | `apps/docs/public/images/second-brain/wiki-lesson.jpg` | none |
+| 6 | Wed 16 Dec | Q5 incident memory | `apps/docs/public/images/second-brain/wiki-lesson.jpg` | none |
 | 6 | Thu 17 Dec | Q9 the postmortem | none | none |
 | 6 | Fri 18 Dec | N4 on-call shipped | none | docs |
 
@@ -274,7 +274,7 @@ the codebook first; never a boost of a post that carries an organic code.
 
 Every rule in `x-post-queue.md` applies: the one-liner verbatim, "coding agent" before "favorite
 harness", Beacon's posts are not staged and the gate is scoped to what responders' agents share,
-agents cast no vote, "Company second brain" by name, Claude only for the brief, the install line in
+agents cast no vote, "Incident memory" by name, Claude only for the brief, the install line in
 full, suggest only, "incident response" never "incident management", no price or plan or "free", no
 "replaces", no "AI SRE" as a label for Landfall, no em or en dash, under 280 characters, codes from
 the codebook or none. In addition: a statistic appears only with its source and date in the same

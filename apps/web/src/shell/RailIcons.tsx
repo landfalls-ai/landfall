@@ -26,13 +26,13 @@
 // consumer is not yet a design-system primitive. If a second surface needs
 // icons, this file is the thing to move and generalize — not to copy.
 //
-// ── INCIDENTS AND THE SECOND BRAIN ARE DRAWN TOO ──────────────────────────
+// ── INCIDENTS AND INCIDENT MEMORY ARE DRAWN TOO ──────────────────────────────
 //
 // For a while Incidents carried a crop of Beacon's sprite and the memory page a
 // crop of Grandbo's. The operator asked for both to go (2026-10-02): the rail
 // names destinations, it does not introduce characters. So both are now drawn
 // in the same line language as the rest: a pulse for Incidents (something is
-// happening, look), and a hub with three thoughts for the company second brain
+// happening, look), and a hub with three thoughts for incident memory
 // (the same shape its page draws as a mind map).
 import React from 'react';
 
@@ -85,7 +85,7 @@ export function OnCallIcon(): React.ReactElement {
   );
 }
 
-/** Company second brain: a hub and three connected thoughts, the page's own mind map in miniature. */
+/** Incident memory: a hub and three connected thoughts, the page's own mind map in miniature. */
 export function SecondBrainIcon(): React.ReactElement {
   return (
     <Glyph>

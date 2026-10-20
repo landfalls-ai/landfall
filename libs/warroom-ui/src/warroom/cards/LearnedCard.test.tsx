@@ -18,16 +18,16 @@ const PAYLOAD: MemoryLearnedPayload = {
   improvements: 2,
 };
 
-describe('LearnedCard with a host that has a second brain', () => {
+describe('LearnedCard with a host that has a incident memory', () => {
   const host = warRoomHost();
   beforeAll(() => configureWarRoomUi({ ...host, href: { ...host.href, grandbo: (slug) => `/?org=1&slug=${slug}&tab=grandbo` } }));
   afterAll(() => configureWarRoomUi(host));
 
   const html = (): string => renderToStaticMarkup(<LearnedCard payload={PAYLOAD} orgSlug="acme" incidentId="inc-47" />);
 
-  it('says the second brain learned from this incident', () => {
+  it('says incident memory learned from this incident', () => {
     expect(html()).toContain(`<div class="wr-headline">${LEARNED_HEADLINE}</div>`);
-    expect(LEARNED_HEADLINE).toBe('The second brain learned from this incident');
+    expect(LEARNED_HEADLINE).toBe('Incident memory learned from this incident');
   });
 
   it('lists each lesson with its outcome word', () => {
@@ -42,10 +42,10 @@ describe('LearnedCard with a host that has a second brain', () => {
     expect(html()).toContain('It assumed 1 resource and 2 dependencies in the architecture and recommended 2 improvements.');
   });
 
-  it('links each lesson to its thought, and to the second brain and the learning review', () => {
+  it('links each lesson to its thought, and to incident memory and the learning review', () => {
     const out = html();
     expect(out).toContain('href="/?org=1&amp;slug=acme&amp;tab=grandbo&amp;thought=e-pool"');
-    expect(out).toContain('href="/?org=1&amp;slug=acme&amp;tab=grandbo">Open the second brain</a>');
+    expect(out).toContain('href="/?org=1&amp;slug=acme&amp;tab=grandbo">Open incident memory</a>');
     expect(out).toContain('href="/?postmortem=1&amp;slug=acme&amp;incident=inc-47">Read the learning review</a>');
   });
 
@@ -65,7 +65,7 @@ describe('LearnedCard in other states', () => {
   it('a host without organization pages: lessons as text, the review link only', () => {
     const out = renderToStaticMarkup(<LearnedCard payload={PAYLOAD} orgSlug="acme" incidentId="inc-47" />);
     expect(out).toContain('<span class="wr-card-learned-title">A connection pool of zero crash-loops checkout-api</span>');
-    expect(out).not.toContain('Open the second brain');
+    expect(out).not.toContain('Open incident memory');
     expect(out).toContain('Read the learning review');
   });
 

@@ -48,9 +48,9 @@ describe('<LearningReviewView> status handling', () => {
   it('empty: says why, from the reason the server gives', () => {
     const say = (reason?: 'demo' | 'disabled' | 'before-feature' | 'nothing-admitted'): string =>
       renderToStaticMarkup(<LearningReviewView slug="acme" learning={{ status: 'empty', reason }} />);
-    expect(say('demo')).toContain('The second brain does not learn from demo rooms.');
+    expect(say('demo')).toContain('Incident memory does not learn from demo rooms.');
     expect(say('disabled')).toContain('Learning is switched off for this deployment.');
-    expect(say('before-feature')).toContain('This incident was closed before the second brain started learning by itself.');
+    expect(say('before-feature')).toContain('This incident was closed before incident memory started learning by itself.');
     expect(say('nothing-admitted')).toContain('Nothing was admitted in this room, so there was nothing to learn from.');
     // A server that sends no reason, or one this page does not know: nothing admitted.
     expect(say()).toContain(REVIEW_EMPTY_COPY['nothing-admitted']);
@@ -139,15 +139,15 @@ describe('<LearningReviewView> complete', () => {
     expect(html).toContain(`thought=${OLD_CANARY.id}`);
   });
 
-  it('says what the brain assumed about the architecture, new or already known, with the reasoning', () => {
-    expect(html).toContain('What the brain assumed about the architecture');
+  it('says what incident memory assumed about the architecture, new or already known, with the reasoning', () => {
+    expect(html).toContain('What incident memory assumed about the architecture');
     expect((html.match(/data-testid="review-element"/g) ?? []).length).toBe(2);
     expect((html.match(/data-testid="review-relationship"/g) ?? []).length).toBe(2);
     expect(text(html)).toContain('canary-gate depends on checkout-api');
     expect((html.match(/>new assumption</g) ?? []).length).toBe(2);
     expect((html.match(/>already known</g) ?? []).length).toBe(2);
     expect(html).toContain('The findings name a gate that decides whether a deploy continues.');
-    // specs/20261018-ui-overhaul: the picture is on the Architecture page, not a view of the second brain.
+    // specs/20261018-ui-overhaul: the picture is on the Architecture page, not a view of incident memory.
     expect(html).toContain('href="/?org=1&amp;slug=acme&amp;tab=architecture"');
     expect(html).not.toContain('view=architecture');
   });
@@ -168,7 +168,7 @@ describe('<LearningReviewView> complete', () => {
   });
 
   it('keeps the sections in reading order', () => {
-    const order = ['How we got here', 'Contributing factors', 'What went well', 'How long each stage took', 'Lessons', 'What the brain assumed about the architecture', 'Recommendations'].map((h) =>
+    const order = ['How we got here', 'Contributing factors', 'What went well', 'How long each stage took', 'Lessons', 'What incident memory assumed about the architecture', 'Recommendations'].map((h) =>
       html.indexOf(`>${h}</h3>`),
     );
     expect(order.every((i) => i > -1)).toBe(true);
@@ -207,7 +207,7 @@ describe('<LearningReviewView> fallback and sparse reviews', () => {
     const html = renderToStaticMarkup(<LearningReviewView slug="acme" learning={sparse} />);
     expect(html).not.toContain('How we got here');
     expect(html).not.toContain('Contributing factors');
-    expect(html).not.toContain('What the brain assumed');
+    expect(html).not.toContain('What incident memory assumed');
     expect(html).not.toContain('>Recommendations<');
     expect((html.match(/aria-label="not recorded"/g) ?? []).length).toBe(4);
     // A lesson that was not written (no entry) has a title and no link.

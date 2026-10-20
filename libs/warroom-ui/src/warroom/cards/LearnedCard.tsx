@@ -1,13 +1,13 @@
 // LearnedCard: feature 20261002-second-brain-learning-cycle (FR-008,
 // contracts/rest.md section 5). The BODY of a `memory.learned` row: one per
 // close of an incident, appended by the server once the learning pass has
-// written what the incident taught into the second brain.
+// written what the incident taught into incident memory.
 //
-// INFORMATIONAL, AND NOTHING ELSE. The brain learns by itself; nobody accepts
+// INFORMATIONAL, AND NOTHING ELSE. Incident memory learns by itself; nobody accepts
 // or rejects anything here, so this card has no buttons at all. It lists the
 // lessons with what happened to each (new, corroborated, refined, contested,
 // superseded), counts the architecture assumptions and the improvements, and
-// links to where a person can look into all of it: the second brain, and this
+// links to where a person can look into all of it: incident memory, and this
 // incident's learning review on its postmortem.
 //
 // The caller (messageRenderers.tsx) wraps it in `AgentRow`, the same anatomy
@@ -37,12 +37,12 @@ export interface MemoryLearnedPayload {
   improvements?: number;
 }
 
-export const LEARNED_HEADLINE = 'The second brain learned from this incident';
+export const LEARNED_HEADLINE = 'Incident memory learned from this incident';
 export const LEARNED_NOTHING = 'Nothing new came out of this incident. The review says why.';
 export const LEARNED_FALLBACK_NOTE = 'No model drew conclusions here; these are the findings as they were admitted.';
 
 const OUTCOME_MEANING: Record<string, string> = {
-  new: 'The brain did not hold this before.',
+  new: 'Incident memory did not hold this before.',
   corroborated: 'An earlier lesson said the same. This incident was added to it as evidence.',
   refined: 'An earlier lesson was sharpened. Its previous text is kept in its history.',
   contested: 'This disagrees with an earlier lesson. Both stay readable and are linked.',
@@ -63,7 +63,7 @@ export function learnedCountsSentence(payload: MemoryLearnedPayload): string {
   return `It ${parts.join(' and ')}.`;
 }
 
-/** Page state appended to a host route, the way the second brain page reads it. */
+/** Page state appended to a host route, the way the incident memory page reads it. */
 function withThought(base: string, entryId: string): string {
   return `${base}${base.includes('?') ? '&' : '?'}thought=${encodeURIComponent(entryId)}`;
 }
@@ -78,7 +78,7 @@ export interface LearnedCardProps {
 export function LearnedCard({ payload, orgSlug, incidentId }: LearnedCardProps): React.ReactElement {
   const lessons = (Array.isArray(payload.lessons) ? payload.lessons : []).filter((l) => l && typeof l.title === 'string').slice(0, 8);
   const counts = learnedCountsSentence(payload);
-  // A host without organization pages (none today) supplies no second brain
+  // A host without organization pages (none today) supplies no incident memory
   // route; the lessons then read as plain text and only the review link shows.
   const brain = orgSlug ? warRoomHost().href.grandbo?.(orgSlug) : undefined;
   const review = orgSlug && incidentId ? href.postmortem(orgSlug, incidentId) : undefined;
@@ -97,7 +97,7 @@ export function LearnedCard({ payload, orgSlug, incidentId }: LearnedCardProps):
                 return (
                   <li key={`${lesson.entryId}:${i}`} className="wr-card-learned-row" data-testid="learned-lesson">
                     {to ? (
-                      <a className="wr-card-related-link" href={to} onClick={(e) => handleLinkClick(e, to)} title="Open this lesson in the second brain">
+                      <a className="wr-card-related-link" href={to} onClick={(e) => handleLinkClick(e, to)} title="Open this lesson in incident memory">
                         {lesson.title}
                       </a>
                     ) : (
@@ -124,7 +124,7 @@ export function LearnedCard({ payload, orgSlug, incidentId }: LearnedCardProps):
           )}
           {brain && (
             <a className="wr-card-learned-link" href={brain} onClick={(e) => handleLinkClick(e, brain)}>
-              Open the second brain
+              Open incident memory
             </a>
           )}
         </div>

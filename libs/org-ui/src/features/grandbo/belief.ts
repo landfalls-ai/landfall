@@ -1,9 +1,9 @@
-// belief.ts: the words and the defaults for what the second brain knows about a
+// belief.ts: the words and the defaults for what incident memory knows about a
 // thought (feature 20261002-second-brain-learning-cycle). Pure: no React, no
 // DOM, so every sentence a person reads about maturity, lenses, links, history
 // and uses is pinned by a unit test.
 //
-// The brain learns without an approval step, so these words carry the weight an
+// Incident memory learns without an approval step, so these words carry the weight an
 // accept button used to: a person has to be able to tell at a glance how far to
 // trust a thought, and why.
 import { looksLikeId } from '@landfall/warroom-ui';
@@ -75,7 +75,7 @@ export const LESSON_OUTCOME_LABEL: Record<LessonOutcome, string> = {
 
 /** One sentence on what an outcome word means, for a tooltip. */
 export const LESSON_OUTCOME_MEANING: Record<LessonOutcome, string> = {
-  new: 'The brain did not hold this before.',
+  new: 'Incident memory did not hold this before.',
   corroborated: 'An earlier lesson said the same. This incident was added to it as evidence.',
   refined: 'An earlier lesson was sharpened. Its previous text is kept in its history.',
   contested: 'This disagrees with an earlier lesson. Both stay readable and are linked.',
@@ -140,19 +140,19 @@ export function showsPreviousText(type: string): boolean {
 /**
  * Actors that are the learning pass itself under one of its names: `system`,
  * `Learning pass`, `org-learning`, `learning-service` and the like. A person
- * reads all of them as the second brain.
+ * reads all of them as incident memory.
  */
 const SECOND_BRAIN_ACTOR = /^(system|beacon|(the )?second[- _]?brain|(org[- _]?)?(memory[- _]?)?learning([- _]?(pass|service|job|worker))?)$/i;
 
 /**
  * Who a history row names. The contract's `actor` is a string; when it is an id
  * rather than a name nothing is printed (a raw id is never shown to a person),
- * and the learning pass itself reads as the second brain.
+ * and the learning pass itself reads as incident memory.
  */
 export function historyActor(actor: string | null | undefined): string | null {
   const a = (actor ?? '').trim();
   if (!a) return null;
-  if (SECOND_BRAIN_ACTOR.test(a)) return 'the second brain';
+  if (SECOND_BRAIN_ACTOR.test(a)) return 'incident memory';
   if (looksLikeId(a)) return null;
   return a;
 }
@@ -175,7 +175,7 @@ const MATURITIES = new Set<string>(MATURITY_ORDER);
 const LENSES = new Set<string>(LENS_ORDER);
 
 /**
- * What the brain knows about a thought, with a default for every field the
+ * What incident memory knows about a thought, with a default for every field the
  * server did not send. A server that predates self-learning sends none of them:
  * the thought then reads as a fact and a seedling with nothing counted, except
  * that one already downgraded or deleted is retired, which is the same rule the
@@ -292,7 +292,7 @@ export function formatDuration(ms: number | null | undefined): string | null {
   return `${d} d ${h % 24} h`;
 }
 
-/** A link into the second brain page with page state on it (a view, a thought). */
+/** A link into the incident memory page with page state on it (a view, a thought). */
 export function withQuery(base: string, params: Record<string, string | undefined>): string {
   const pairs = Object.entries(params).filter((kv): kv is [string, string] => typeof kv[1] === 'string' && kv[1].length > 0);
   if (pairs.length === 0) return base;

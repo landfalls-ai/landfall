@@ -95,7 +95,7 @@ describe('Home', () => {
     expect((html.match(/<section class="od-panel"/g) ?? []).length).toBe(3);
     expect(html).toContain('Happening now');
     expect(html).toContain('Suggested improvements');
-    expect(html).toContain('Company second brain');
+    expect(html).toContain('Incident memory');
     expect(html).not.toContain('Recently settled');
   });
 

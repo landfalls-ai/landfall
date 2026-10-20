@@ -344,7 +344,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
           readers of one fold. That is what makes the history reconstructible days later, keeps
           the live view and the record in agreement, and lets a room be replayed as a
           deterministic test. Read alongside the{' '}
-          <a href="/architecture/org-memory">Company second brain</a>, which learns only from
+          <a href="/architecture/org-memory">Incident memory</a>, which learns only from
           findings that earned their way into a shared context.
         </p>
 

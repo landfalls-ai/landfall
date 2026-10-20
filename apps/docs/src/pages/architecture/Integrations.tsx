@@ -687,7 +687,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             one&apos;s text, then reads it into the map of services, dependencies and external
             systems; the original file is kept, and only admins can open it. Beacon
             reads the map through <span className="mono">query_org_memory</span>, where its
-            elements come back beside the Company second brain&apos;s lessons. The automatic
+            elements come back beside incident memory&apos;s lessons. The automatic
             counterpart is <a href="/architecture/auto-mapping">Automatic architecture mapping</a>.
           </li>
           <li>

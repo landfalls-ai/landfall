@@ -366,7 +366,7 @@ export function RoomPanel({
   // reactions use (`reaction.append`); confirming a repository mapping is its
   // own org-scoped endpoint, invalidated the same way an attach/detach is.
   // 20261002-second-brain-learning-cycle: memory decisions left this list.
-  // The second brain learns by itself; a proposal card is a read-only record
+  // Incident memory learns by itself; a proposal card is a read-only record
   // and nothing appends `memory.proposal.decided` any more.
   const reactionAppend = reaction.append;
   const onJudgeRelated = React.useCallback(

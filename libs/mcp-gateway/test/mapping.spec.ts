@@ -413,7 +413,7 @@ describe('feature 081 — the widened search alias (research D7)', () => {
 });
 
 // specs/20261002-second-brain-vault (contracts/vault.md section 4).
-describe('the second brain reads: brain_index, brain_search, brain_read, brain_recent_changes', () => {
+describe('incident memory reads: brain_index, brain_search, brain_read, brain_recent_changes', () => {
   it('brain_index needs no arguments and returns the overview: top-level pages, and each folder with its count and first pages', async () => {
     const r = reader();
     const res = await dispatchTool('brain_index', {}, scope(), r);
@@ -614,7 +614,7 @@ describe('the second brain reads: brain_index, brain_search, brain_read, brain_r
   it('does not repair a page that carries an internal id: the result is refused whole', async () => {
     // The reader renders with ids omitted, so this cannot happen in a correct
     // build. If it ever does, the existing rule stands: nothing is masked for
-    // the brain, the read fails.
+    // incident memory, the read fails.
     const leaky = new SpyReader({
       brainRead: async () => ({ path: 'index.md', title: 'Index', kind: 'index', markdown: 'landfall_id: 0199a0f0-0000-7000-8000-0000000000aa', offset: 0, totalChars: 49, truncated: false, nextOffset: null, next: null, outgoing: [], outgoingTotal: 0, backlinks: [], backlinksTotal: 0 }),
     });

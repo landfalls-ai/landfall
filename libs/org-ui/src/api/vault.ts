@@ -1,5 +1,5 @@
-// vault.ts: the second brain as a vault (feature 20261002-second-brain-vault,
-// contracts/vault.md section 3). One rendering of the brain as interlinked
+// vault.ts: incident memory as a vault (feature 20261002-second-brain-vault,
+// contracts/vault.md section 3). One rendering of incident memory as interlinked
 // Markdown pages, read three ways: the Wiki view reads the tree and one page at
 // a time, and "Download for Obsidian" saves the whole thing as an archive.
 //
@@ -7,7 +7,7 @@
 // import `@landfall/contracts`. The shapes follow contracts/vault.md field for
 // field; when the two disagree, that file wins.
 //
-// Read-only. Nothing here writes to the brain.
+// Read-only. Nothing here writes to incident memory.
 import { apiBase, fetchJson, fetchResponse, orgPath, parseError } from '@landfall/warroom-ui';
 
 /** What a file of the vault is (contracts/vault.md section 2, `PageKind`). */
@@ -153,9 +153,9 @@ export async function getVaultPage(slug: string, path: string): Promise<VaultPag
   return (await res.json()) as VaultPage;
 }
 
-/** `acme-second-brain-2026-10-02.zip`: the name the server gives, for when its header cannot be read. */
+/** `acme-incident-memory-2026-10-02.zip`: the name the server gives, for when its header cannot be read. */
 export function vaultArchiveName(slug: string, now: Date = new Date()): string {
-  return `${slug}-second-brain-${now.toISOString().slice(0, 10)}.zip`;
+  return `${slug}-incident-memory-${now.toISOString().slice(0, 10)}.zip`;
 }
 
 /**

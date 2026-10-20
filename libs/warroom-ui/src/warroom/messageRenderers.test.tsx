@@ -1090,7 +1090,7 @@ describe('renderMessage — memory.proposed / related.suggested / changes.observ
       },
     });
     expect(html).toContain('Beacon');
-    expect(html).toContain('Proposed for the second brain');
+    expect(html).toContain('Proposed for incident memory');
     expect(html).toContain('Proposals were replaced by self-learning');
     expect(html).toContain('TTL must stay low');
     expect(html).toContain('left undecided');
@@ -1098,7 +1098,7 @@ describe('renderMessage — memory.proposed / related.suggested / changes.observ
     expect(html).not.toContain('<button');
   });
 
-  it('renders a memory.learned card under Beacon, naming the second brain, with no control', () => {
+  it('renders a memory.learned card under Beacon, naming incident memory, with no control', () => {
     const html = renderWithCtx(
       {
         seq: 30,
@@ -1114,8 +1114,8 @@ describe('renderMessage — memory.proposed / related.suggested / changes.observ
       },
       { orgSlug: 'acme', incidentId: 'inc-1' },
     );
-    expect(html).toContain('second brain');
-    expect(html).toContain('The second brain learned from this incident');
+    expect(html).toContain('incident memory');
+    expect(html).toContain('Incident memory learned from this incident');
     expect(html).toContain('TTL must stay low');
     expect(html).toContain('>corroborated<');
     expect(html).toContain('It assumed 1 dependency in the architecture.');

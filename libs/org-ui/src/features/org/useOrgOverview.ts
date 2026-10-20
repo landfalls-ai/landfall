@@ -2,7 +2,7 @@
 // all four panels draw from this single query, so they share one request and one
 // cache entry (specs/20261017-request-load-and-caching, phase 5). The key is
 // invalidated by anything on this surface that changes what it shows (marking an
-// improvement done, editing the second brain).
+// improvement done, editing incident memory).
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { getOrgOverview, type OrgOverview } from '../../api';
 import { OPEN_INCIDENTS_STALE_MS } from '../../lib/staleness';

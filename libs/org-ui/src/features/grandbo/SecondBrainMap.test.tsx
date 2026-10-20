@@ -36,7 +36,7 @@ describe('<MapLegend>', () => {
 });
 
 describe('<SecondBrainMap>', () => {
-  const root = buildMindMap(live, 'Second brain');
+  const root = buildMindMap(live, 'Incident memory');
   const map = (props: Partial<Parameters<typeof SecondBrainMap>[0]> = {}): string =>
     renderToStaticMarkup(<SecondBrainMap slug="acme" root={root} focusId={ROOT_ID} onFocus={() => undefined} selectedEntryId={null} onSelect={() => undefined} {...props} />);
 
@@ -56,14 +56,14 @@ describe('<SecondBrainMap>', () => {
   it('keeps 28 characters of a label and the whole text in the node\'s title', () => {
     const long = 'A rather long thought title that runs on';
     const thought: GrandboEntry = { ...live[0], id: 'long', title: long, subjectKey: 'solo', subjectType: 'service' };
-    const solo = buildMindMap([thought], 'Second brain');
+    const solo = buildMindMap([thought], 'Incident memory');
     const subject = solo.children[0].children[0];
     const html = renderToStaticMarkup(<SecondBrainMap slug="acme" root={solo} focusId={subject.id} onFocus={() => undefined} selectedEntryId={null} onSelect={() => undefined} />);
     // 27 characters and an ellipsis; the title element carries the whole of it.
     expect(html).toContain(`>${long.slice(0, 27).trimEnd()}…</text>`);
     expect(html).toContain(`<title>${long}.`);
     const exact = 'a'.repeat(28);
-    const e2 = buildMindMap([{ ...thought, title: exact }], 'Second brain');
+    const e2 = buildMindMap([{ ...thought, title: exact }], 'Incident memory');
     expect(renderToStaticMarkup(<SecondBrainMap slug="acme" root={e2} focusId={e2.children[0].children[0].id} onFocus={() => undefined} selectedEntryId={null} onSelect={() => undefined} />)).toContain(`>${exact}</text>`);
   });
 });

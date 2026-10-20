@@ -1,8 +1,8 @@
-// memory-vault.service.ts: the Company second brain as a vault
+// memory-vault.service.ts: incident memory as a vault
 // (specs/20261002-second-brain-vault, contracts/vault.md).
 //
 // This service ASSEMBLES; `@landfall/brain-vault` RENDERS. Assembling means
-// reading what the brain already holds (beliefs with their evidence, links and
+// reading what incident memory already holds (beliefs with their evidence, links and
 // history; learning reviews; the architecture picture with its evidence;
 // tracked improvements) into one `VaultInput`. Nothing is written and nothing
 // new is stored: the vault is a projection of the stores, never a second copy
@@ -14,9 +14,9 @@
 // in the Wiki view carry the same content.
 //
 // THE CACHE is a per-process convenience and nothing more: what was read from
-// the brain is kept for thirty seconds per tenant, with the renderings made
+// incident memory is kept for thirty seconds per tenant, with the renderings made
 // from it (one per id mode, each made when first asked for), so opening the
-// Wiki view (one `tree`, then a `page` per click) does not re-read the brain
+// Wiki view (one `tree`, then a `page` per click) does not re-read incident memory
 // on every click, and a member and a connected assistant looking at the same
 // organization cost one read between them. It is bounded twice, by how many
 // tenants it holds and by roughly how many bytes, it is never the truth, and
@@ -309,7 +309,7 @@ function approxBytes(value: unknown): number {
   return 0;
 }
 
-/** What the cache keeps for one tenant: one read of the brain, and what was made from it. */
+/** What the cache keeps for one tenant: one read of incident memory, and what was made from it. */
 interface HeldVault {
   at: number;
   input: Promise<VaultInput>;
@@ -345,8 +345,8 @@ export class MemoryVaultService {
    * The organization's vault, rendered. `ids: 'include'` for the member
    * surfaces (the Wiki view and the download); `ids: 'omit'` for the hosted
    * connector, where no result may contain an internal id. Both are rendered
-   * from ONE read of the brain. `fresh` skips the cache (and does not fill
-   * it), for a caller that must see the brain as it is this instant.
+   * from ONE read of incident memory. `fresh` skips the cache (and does not fill
+   * it), for a caller that must see incident memory as it is this instant.
    */
   async vault(slug: string, tenantId: string, opts: { ids: VaultIdMode; fresh?: boolean }): Promise<VaultSnapshot> {
     if (opts.fresh) return render(await this.assemble(slug, tenantId), opts.ids);
@@ -368,7 +368,7 @@ export class MemoryVaultService {
     return snapshot;
   }
 
-  /** The tenant's entry: the one in force, or a new read of the brain. */
+  /** The tenant's entry: the one in force, or a new read of incident memory. */
   private held(slug: string, tenantId: string): HeldVault {
     const now = Date.now();
     const hit = this.cache.get(tenantId);
@@ -423,7 +423,7 @@ export class MemoryVaultService {
     return total;
   }
 
-  /** Read what the brain holds into the renderer's input. Reads only. */
+  /** Read what incident memory holds into the renderer's input. Reads only. */
   async assemble(slug: string, tenantId: string): Promise<VaultInput> {
     const [org, entries, storedReviews, picture, elements, architectureEvidence, improvements] = await Promise.all([
       orgByTenantId(this.prisma, tenantId, { name: true, slug: true }),
@@ -450,7 +450,7 @@ export class MemoryVaultService {
     const incidentIds = [...new Set([...reviewByIncident.keys(), ...architectureEvidence.map((e) => e.incidentId), ...improvements.map((i) => i.sourceIncidentId)])];
     // Every incident a lesson names, anywhere: what it rests on, what it
     // quotes, where it was used, what changed it. A lesson reaches the vault
-    // through the brain, not through a review, so it is asked about here too.
+    // through incident memory, not through a review, so it is asked about here too.
     const lessons = details.map(toVaultLesson);
     const lessonIncidentIds = lessons.flatMap((l) => [
       ...l.sourceIncidents.map((s) => s.incidentId),
@@ -595,13 +595,13 @@ export class MemoryVaultService {
   }
 
   /**
-   * The vault as one zip, every file under `<slug>-second-brain/`, and ONE
+   * The vault as one zip, every file under `<slug>-incident-memory/`, and ONE
    * audit record of who took it. The record is written after the archive is
    * built, so a failed build is not recorded as an export.
    */
   async archive(slug: string, tenantId: string, actorUserId: string): Promise<VaultArchive> {
     const snapshot = await this.vault(slug, tenantId, { ids: 'include' });
-    const top = `${snapshot.org.slug}-second-brain`;
+    const top = `${snapshot.org.slug}-incident-memory`;
     // Zipped once per snapshot. Compressing runs on the event loop, so a
     // second download of the same render must not pay for it again.
     let bytes = this.zips.get(snapshot);

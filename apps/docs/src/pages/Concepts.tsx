@@ -56,7 +56,7 @@ export function ConceptsDoc(): React.ReactElement {
           agent each of them already uses, and Beacon all work in the same room. With the admission
           gate on, as it is by default, a finding or hypothesis a responder&apos;s harness shares is
           staged first and joins the shared context once the room admits it. Everything on screen
-          is drawn from one timeline. When the incident is resolved, the Company second brain
+          is drawn from one timeline. When the incident is resolved, incident memory
           learns from what the room admitted.
         </p>
 
@@ -96,12 +96,13 @@ export function ConceptsDoc(): React.ReactElement {
             answers when mentioned or when a question goes unanswered for a grace window.
           </li>
           <li>
-            <strong>The Company second brain.</strong> The organization&apos;s memory of past
+            <strong>Incident memory.</strong> The organization&apos;s memory of past
             incidents. Beacon checks it before raising a hypothesis. When an incident is resolved,
-            the brain learns by itself from the findings the room admitted, never from a demo
+            incident memory learns by itself from the findings the room admitted, never from a demo
             room. Nobody has to accept what it learned. Every belief shows the findings and reasoning
-            behind it, and an admin can correct or retire it afterwards. In the room it is labeled{' '}
-            <strong>Org Memory</strong>. See <a href="/architecture/org-memory">Company second brain</a>.
+            behind it, and an admin can correct or retire it afterwards. In the room bar it reads{' '}
+            <strong>Incident memory</strong>, with how many entries are in play. See{' '}
+            <a href="/architecture/org-memory">Incident memory</a>.
           </li>
         </ul>
         <figure>
@@ -110,16 +111,16 @@ export function ConceptsDoc(): React.ReactElement {
               <div className="dot3" />
               <div className="dot3" />
               <div className="dot3" />
-              <div className="url">app.landfalls.ai · Company second brain · Wiki</div>
+              <div className="url">app.landfalls.ai · Incident memory · Wiki</div>
             </div>
             <img
               src="/images/second-brain/wiki-lesson.jpg"
-              alt="The Company second brain page of the Acme sample organization on its Wiki tab, open on the lesson A connection pool of zero crash-loops checkout-api, with its properties table, the page tree on the left, and the Linked from, Links to and Local graph panels on the right."
+              alt="Incident memory page of the Acme sample organization on its Wiki tab, open on the lesson A connection pool of zero crash-loops checkout-api, with its properties table, the page tree on the left, and the Linked from, Links to and Local graph panels on the right."
               loading="lazy"
             />
           </div>
           <figcaption>
-            The Company second brain in the Acme sample organization, on its Wiki view. The brain
+            Incident memory in the Acme sample organization, on its Wiki view. Incident memory
             learns by itself after every resolved incident, from findings the room admitted. The
             open lesson links two incidents, ACME-41 and ACME-47, and the resource it is about,
             checkout-api.
@@ -218,7 +219,7 @@ export function ConceptsDoc(): React.ReactElement {
             <strong>Beacon.</strong> The room&apos;s AI agent.
           </li>
           <li>
-            <strong>Company second brain.</strong> The organization&apos;s memory of past incidents.
+            <strong>Incident memory.</strong> The organization&apos;s memory of past incidents.
             The room labels it Org Memory.
           </li>
           <li>

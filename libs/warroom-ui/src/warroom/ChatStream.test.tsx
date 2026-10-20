@@ -145,10 +145,10 @@ describe('ChatStream — the four card kinds (feature 20260921-101054)', () => {
   });
 
   // 20261002-second-brain-learning-cycle: a past room's proposal is a read-only
-  // record. The second brain learns by itself and nothing decides a proposal.
+  // record. Incident memory learns by itself and nothing decides a proposal.
   it('renders a memory.proposed card read-only, for a writable viewer too', () => {
     const html = render([ev(5, 'memory.proposed', { origin: 'resolution', facts: [{ key: 'f1', title: 'TTL', summary: 's' }] })]);
-    expect(html).toContain('Proposed for the second brain');
+    expect(html).toContain('Proposed for incident memory');
     expect(html).toContain('Proposals were replaced by self-learning');
     expect(html).toContain('TTL');
     expect(html).not.toContain('Accept');
@@ -169,7 +169,7 @@ describe('ChatStream — the four card kinds (feature 20260921-101054)', () => {
       ],
       { slug: 'acme', incident: 'inc-1' },
     );
-    expect(html).toContain('The second brain learned from this incident');
+    expect(html).toContain('Incident memory learned from this incident');
     expect(html).toContain('TTL must stay low');
     expect(html).toContain('It assumed 1 resource in the architecture and recommended 1 improvement.');
     expect(html).toContain('postmortem=1&amp;slug=acme&amp;incident=inc-1');
@@ -274,7 +274,7 @@ describe('ChatStream — the four card kinds (feature 20260921-101054)', () => {
         onConfirmMapping: () => undefined,
       },
     );
-    expect(html).toContain('Proposed for the second brain');
+    expect(html).toContain('Proposed for incident memory');
     expect(html).toContain('TTL');
     expect(html).toContain('We have seen this before');
     expect(html).toContain('earlier outage');

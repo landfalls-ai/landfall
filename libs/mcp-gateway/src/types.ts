@@ -323,7 +323,7 @@ export type ReadToolName =
   // one read against it, incident-scoped sessions only.
   | 'get_signal_catalog'
   | 'query_signals'
-  // specs/20261002-second-brain-vault: the Company second brain as a vault of
+  // specs/20261002-second-brain-vault: incident memory as a vault of
   // linked pages. Organization-wide grants only, like the two memory reads.
   | 'brain_index'
   | 'brain_search'
@@ -670,7 +670,7 @@ export interface MemoryOverviewView {
 }
 
 // ---------------------------------------------------------------------------
-// The second brain as a vault (specs/20261002-second-brain-vault,
+// Incident memory as a vault (specs/20261002-second-brain-vault,
 // contracts/vault.md section 4). Pages are named by PATH, the only handle a
 // client is given. Structurally copied here: this lib imports nothing from
 // `@landfall/brain-vault`.
@@ -692,12 +692,12 @@ export interface BrainPageRow {
 
 /**
  * `brain_index` with no folder: an overview that stays small however large
- * the brain is. The top-level pages, and for each folder how many pages it
+ * incident memory is. The top-level pages, and for each folder how many pages it
  * holds and its first few. `next` says how to get the rest.
  */
 export interface BrainIndexView {
   generatedAt: string;
-  /** Every page the brain lists: the top-level pages and every folder's count. */
+  /** Every page incident memory lists: the top-level pages and every folder's count. */
   total: number;
   top: BrainPageRow[];
   folders: Array<{ folder: string; count: number; pages: BrainPageRow[]; more: number }>;
@@ -1120,8 +1120,8 @@ export interface IncidentReader {
   /** specs/20261017-business-impact-v2: the business status across the open incidents. The dispatcher has already
    * refused an incident-scoped grant and a deployment with business impact off. */
   businessStatus(scope: SessionScope): Promise<BusinessStatusConnectorView>;
-  /** specs/20261002-second-brain-vault: the second brain's pages. All four
-   * are reads over ONE rendering of the brain with internal ids omitted, the
+  /** specs/20261002-second-brain-vault: incident memory's pages. All four
+   * are reads over ONE rendering of incident memory with internal ids omitted, the
    * same rendering a member downloads. The dispatcher has already refused an
    * incident-scoped grant and validated the arguments. */
   brainIndex(scope: SessionScope, request: BrainIndexRequest): Promise<BrainIndexView | BrainFolderView>;

@@ -1,4 +1,4 @@
-// WikiView.test.tsx: the Wiki view of the Company second brain (feature
+// WikiView.test.tsx: the Wiki view of incident memory (feature
 // 20261002-second-brain-vault, User Story 3). Jest, renderToStaticMarkup, no
 // DOM, like every test in this lib. `../../../api` keeps its real types and
 // error class and its three reads are mocked, so no test reaches the network:

@@ -1,4 +1,4 @@
-// learning.fixtures.ts: one small organization's second brain, shaped exactly
+// learning.fixtures.ts: one small organization's incident memory, shaped exactly
 // like specs/20261002-second-brain-learning-cycle/contracts/rest.md.
 //
 // Used by the component tests here, by the learning review's test, and by the
@@ -312,7 +312,7 @@ export const PICTURE: ArchitecturePictureView = {
   ],
 };
 
-/** Why the brain believes checkout-api depends on payments-db: assumed from two incidents. */
+/** Why incident memory believes checkout-api depends on payments-db: assumed from two incidents. */
 export const WHY_EDGE: ArchitectureWhy = {
   target: { kind: 'relationship', id: EDGE_CHECKOUT_DB, title: 'checkout-api depends on payments-db', type: 'depends_on', fromTitle: 'checkout-api', toTitle: 'payments-db', assumed: true },
   evidence: [
@@ -349,7 +349,7 @@ export const WHY_EDGE: ArchitectureWhy = {
   ],
 };
 
-/** Why the brain believes payments-db exists: known from the cloud account, seen in two incidents. */
+/** Why incident memory believes payments-db exists: known from the cloud account, seen in two incidents. */
 export const WHY_ELEMENT: ArchitectureWhy = {
   target: { kind: 'element', id: 'el-db', title: 'payments-db', type: 'data_store', summary: 'The Postgres cluster behind payments and order writes.', confidence: 'established', humanCorrected: false, assumed: false },
   evidence: [
@@ -461,7 +461,7 @@ export const REVIEW: IncidentLearning = {
       { text: 'The service reads an unset pool size as zero.', evidence: [{ seq: 12, quote: 'The canary build shipped with DB_POOL_SIZE unset, which the service reads as zero.' }] },
       { text: 'The canary gate reads the global error rate only.', evidence: [{ seq: 14, quote: 'eu-west canary pods restart every 40 seconds; global 5xx is 0.4%.' }] },
     ],
-    wentWell: [{ text: 'The room was offered the pool lesson when it opened and checked the pool size first.', evidence: [{ seq: 9, quote: 'Checking DB_POOL_SIZE first, as the second brain suggested.' }] }],
+    wentWell: [{ text: 'The room was offered the pool lesson when it opened and checked the pool size first.', evidence: [{ seq: 9, quote: 'Checking DB_POOL_SIZE first, as incident memory suggested.' }] }],
     timings: { acknowledgeMs: 95_000, diagnoseMs: 11 * 60_000, mitigateMs: null, resolveMs: 27 * 60_000 },
     lessons: [
       {

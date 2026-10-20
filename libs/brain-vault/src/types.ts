@@ -2,7 +2,7 @@
 // (specs/20261002-second-brain-vault, contracts/vault.md section 2).
 //
 // Pure data. The caller (core-api's `MemoryVaultService`) assembles a
-// `VaultInput` from the stores the second brain already has; nothing here
+// `VaultInput` from the stores incident memory already has; nothing here
 // reads anything. Every id in the input is a join key between the lists. An id
 // reaches the output only as `landfall_id`, and only when rendering with
 // `ids: 'include'`.
@@ -85,13 +85,13 @@ export interface VaultLessonUse {
   outcome: 'helped' | 'did_not_apply' | 'wrong' | null;
 }
 
-/** One belief of the brain: a learned lesson, or a fact a person added. */
+/** One belief of incident memory: a learned lesson, or a fact a person added. */
 export interface VaultLesson {
   id: string;
   kind: 'fact' | 'lesson';
   lens: string | null;
   title: string;
-  /** What the brain believes, in its own words. */
+  /** What incident memory believes, in its own words. */
   statement: string;
   reasoning: string | null;
   /** The stored status: `active`, `conflicted` or `downgraded`. */
@@ -132,7 +132,7 @@ export interface VaultArchitectureEvidence {
   at: string;
 }
 
-/** One active element of the architecture the brain has pieced together. */
+/** One active element of the architecture incident memory has pieced together. */
 export interface VaultResource {
   id: string;
   key: string;

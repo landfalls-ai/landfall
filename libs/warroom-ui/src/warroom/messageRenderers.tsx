@@ -1495,11 +1495,11 @@ export function renderMessage(
       );
     }
 
-    // 20261002-second-brain-learning-cycle (FR-008): what the second brain
+    // 20261002-second-brain-learning-cycle (FR-008): what incident memory
     // learned from this incident, once per close. Informational: no control.
     case 'memory.learned':
       return (
-        <AgentRow key={key} time={time} qualifier="second brain">
+        <AgentRow key={key} time={time} qualifier="incident memory">
           <LearnedCard payload={e.payload as MemoryLearnedPayload} orgSlug={ctx.orgSlug} incidentId={ctx.incidentId} />
         </AgentRow>
       );

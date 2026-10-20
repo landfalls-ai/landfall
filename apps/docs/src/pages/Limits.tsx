@@ -143,7 +143,7 @@ export function LimitsDoc(): React.ReactElement {
         <h2 id="memory">Memory</h2>
         <ul>
           <li>
-            <strong>The Company second brain learns by itself</strong> after each resolved incident,
+            <strong>Incident memory learns by itself</strong> after each resolved incident,
             from the findings the room admitted, and never from a demo room. There is no accept
             step, so nothing it believes was signed off by a person first.
           </li>

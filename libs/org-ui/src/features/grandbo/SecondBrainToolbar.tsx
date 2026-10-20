@@ -1,4 +1,4 @@
-// SecondBrainToolbar: the one toolbar row of the Company second brain
+// SecondBrainToolbar: the one toolbar row of incident memory
 // (specs/20261018-ui-overhaul, T072, FR-030). It used to be three things: an
 // eyebrow, an H1 and a description, then a toolbar that held 11 to 12 controls
 // and wrapped. Now every view shares one row: the views as tabs, then the
@@ -109,7 +109,7 @@ export function SecondBrainToolbar({ views, view, onView, controls, elsewhere, p
         <Tabs
           variant="segmented"
           className="sb-views"
-          aria-label="How to show the second brain"
+          aria-label="How to show incident memory"
           value={view}
           onChange={onView}
           items={views.map((v) => ({ id: v.id, label: v.label, href: v.href }))}

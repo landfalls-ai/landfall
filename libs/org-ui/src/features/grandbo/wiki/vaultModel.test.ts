@@ -99,7 +99,7 @@ describe('addresses and anchors', () => {
     expect(blockAnchorId('ev-18')).toBe('wk-b-ev-18');
     expect(blockAnchorId('^ev 18')).toBeNull();
     expect(blockAnchorId('^"><script>')).toBeNull();
-    expect(headingAnchorId('Why the brain believes this')).toBe('wk-h-why-the-brain-believes-this');
+    expect(headingAnchorId('Why incident memory believes this')).toBe('wk-h-why-incident-memory-believes-this');
     expect(headingAnchorId('  <b>"x"</b> ')).toBe('wk-h-b-x-b');
     expect(headingAnchorId('!!!')).toBe('wk-h-section');
     expect(fragmentAnchorId('^ev-18')).toBe('wk-b-ev-18');

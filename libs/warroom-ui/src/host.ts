@@ -196,7 +196,7 @@ export interface WarRoomRoutes {
   /** 20260921-112107: the organisation's page for one entity (`key` = `<kind>:<id>`). Optional: a
    * host without organisation pages omits it and entity chips render as plain text. */
   resources?(slug: string, key: string): string;
-  /** 20261002-second-brain-learning-cycle: the company second brain, for the room's "learned"
+  /** 20261002-second-brain-learning-cycle: incident memory, for the room's "learned"
    * card. Optional like `resources`: a host without organisation pages omits it and the card's
    * lessons render as plain text. */
   grandbo?(slug: string): string;

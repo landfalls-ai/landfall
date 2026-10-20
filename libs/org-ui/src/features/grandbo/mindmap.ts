@@ -1,4 +1,4 @@
-// mindmap.ts: the company second brain as a mind map (operator, 2026-10-02).
+// mindmap.ts: incident memory as a mind map (operator, 2026-10-02).
 //
 // Pure: no React, no DOM. Two things live here.
 //
@@ -33,7 +33,7 @@ export interface MapNode {
   children: MapNode[];
   /** The memory entry, on a thought. */
   entry?: GrandboEntry;
-  /** On a thought: how far the brain trusts it (seedling, growing, established, retired). */
+  /** On a thought: how far incident memory trusts it (seedling, growing, established, retired). */
   maturity?: Maturity;
   /** On a thought: another thought contradicts it. */
   contested?: boolean;
@@ -178,7 +178,7 @@ function trust(entry: GrandboEntry): { maturity: Maturity; contested: boolean } 
 }
 
 export interface MindMapOptions {
-  /** Retired thoughts are left off the map unless this is set: the map is what the brain holds now. */
+  /** Retired thoughts are left off the map unless this is set: the map is what incident memory holds now. */
   includeRetired?: boolean;
 }
 

@@ -6,14 +6,14 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
     <div className="content-row">
       <div className="content-narrow">
         <div className="eyebrow">Architecture</div>
-        <h1>Company second brain</h1>
+        <h1>Incident memory</h1>
         <p className="lead">
-          The <strong>Company second brain</strong> is what your organization has learned across
+          <strong>Incident memory</strong> is what your organization has learned across
           past incidents. After every resolved incident, a learning pass reads the findings the
           room admitted to its shared context and writes what they taught: lessons, the resources
           and dependencies the incident revealed, and recommendations. There is no accept step; an
           admin corrects or retires a lesson afterwards. Beacon, the room&apos;s AI agent, asks
-          the second brain before raising a hypothesis, the same way it delegates metric and log
+          incident memory before raising a hypothesis, the same way it delegates metric and log
           queries to a telemetry connector. This page describes how it learns, why it believes
           what it does, and how it decides what is relevant: lexical plus vector search, fused
           into one ranking.
@@ -118,7 +118,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
           by the pass.
         </p>
         <p>
-          The room shows one card when the pass is done, &ldquo;The second brain learned from this
+          The room shows one card when the pass is done, &ldquo;Incident memory learned from this
           incident&rdquo;, with no buttons. See{' '}
           <a href="/architecture/investigation-context#memory">What the investigation knows</a>.
         </p>
@@ -136,12 +136,12 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
           first. Entries written before this rule existed are checked against the same gate on
           startup: any entry whose finding never entered the shared context is marked downgraded
           with the reason &ldquo;never entered the main context&rdquo;. It stays visible on the
-          Company second brain page, and it is never offered to a new incident as established.
+          incident memory page, and it is never offered to a new incident as established.
         </p>
 
         <h2 id="why-it-believes">Why it believes something</h2>
         <p>
-          Every thought opens to a panel that says why the brain holds it: its maturity and lens,
+          Every thought opens to a panel that says why incident memory holds it: its maturity and lens,
           the reasoning in a sentence or two, and each finding it rests on, quoted, with the
           incident and date it came from. A quote whose finding was later withdrawn, quarantined
           or demoted is shown as withdrawn, not hidden. Below that: what the thought is connected
@@ -196,7 +196,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
             <strong>Vector:</strong> the query topic is embedded, and compared against every active
             entry&apos;s own stored embedding by cosine distance (Postgres&apos;s{' '}
             <span className="mono">pgvector</span> extension). Only entries closer than a fixed
-            distance cutoff are eligible; the second brain never returns &ldquo;the nearest entry
+            distance cutoff are eligible; incident memory never returns &ldquo;the nearest entry
             regardless of how unrelated it is.&rdquo; Also kept to the top 25 candidates.
           </li>
           <li>
@@ -241,8 +241,8 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
           same real problem in different language: a query about{' '}
           <span className="mono">&quot;checkout-api-slow-queries&quot;</span> and an entry about
           database connection pool exhaustion share no tokens, even though they&apos;re plausibly
-          the same root cause. No amount of tokenizer tuning closes that gap on its own. The second
-          brain closes it by combining lexical matching with a second, independent signal:
+          the same root cause. No amount of tokenizer tuning closes that gap on its own. Incident
+          memory closes it by combining lexical matching with a second, independent signal:
           semantic similarity over an embedding of the same text. Exact-identifier matches keep
           working exactly as before; genuinely related but differently-worded entries now also
           surface.
@@ -256,7 +256,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
           <strong>Amazon Bedrock&apos;s Titan Embed v2</strong> (
           <span className="mono">amazon.titan-embed-text-v2:0</span>), called through the same
           per-instance Bedrock credential path already used for Beacon&apos;s own diagnosis model,
-          so the second brain needs no separate vendor or credential.
+          so incident memory needs no separate vendor or credential.
         </p>
         <p>
           Every embedding, whatever produced it, is a fixed 1024-dimensional vector. The stored
@@ -273,7 +273,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
           <span className="mono">org_memory_entries</span>, using Postgres&apos;s{' '}
           <span className="mono">vector</span> extension (pgvector). No
           approximate-nearest-neighbor index is built for it: a plain sequential scan is fast
-          enough at the scale the second brain operates at (a few thousand entries per
+          enough at the scale incident memory operates at (a few thousand entries per
           organization, queried a handful of times per investigation), and adding
           index-maintenance complexity ahead of a real need would be exactly the kind of premature
           infrastructure this platform avoids building.
@@ -281,7 +281,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         <p>
           <span className="mono">org_memory_entries</span> is itself a projection: an append-only{' '}
           <span className="mono">org_memory_events</span> log is the source of truth, and the entry
-          row the second brain actually queries is kept in sync inline, never mutated
+          row incident memory actually queries is kept in sync inline, never mutated
           independently. Tenant isolation is enforced twice for every relevance query. It runs
           inside the same row-level-security-scoped transaction as every other tenant-scoped
           operation, <em>and</em> the query itself states an explicit{' '}
@@ -289,7 +289,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
           here, never the sole isolation mechanism.
         </p>
         <p>
-          This is the second brain&apos;s own dedicated store, distinct from the platform&apos;s
+          This is incident memory&apos;s own dedicated store, distinct from the platform&apos;s
           other context-sharing subsystem (the live, in-incident{' '}
           <span className="mono">ContextFrame</span> the war room itself runs on): a separate,
           event-sourced Postgres store built for a different shape of data, durable cross-incident
@@ -298,11 +298,11 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
 
         <h2 id="vault">Where you see it: the page and the vault</h2>
         <p>
-          The Company second brain is its own entry in the left menu. The page has four views:{' '}
+          Incident memory is its own entry in the left menu. The page has four views:{' '}
           <strong>Map</strong> (a mind map you drill into), <strong>List</strong>,{' '}
-          <strong>Wiki</strong> and <strong>Improvements</strong>. The architecture the brain has
+          <strong>Wiki</strong> and <strong>Improvements</strong>. The architecture incident memory has
           pieced together is on the <a href="/architecture/auto-mapping">Architecture</a> page.
-          Two ways to take the brain out of Landfall sit in the <strong>Use elsewhere</strong>{' '}
+          Two ways to take incident memory out of Landfall sit in the <strong>Use elsewhere</strong>{' '}
           menu: <strong>Download for Obsidian</strong> and <strong>Connect</strong>.
         </p>
         <p>
@@ -313,7 +313,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         </p>
         <ul>
           <li>
-            <strong>Download.</strong> On the Company second brain page, <strong>Use elsewhere</strong>{' '}
+            <strong>Download.</strong> On the incident memory page, <strong>Use elsewhere</strong>{' '}
             then <strong>Download for Obsidian</strong> saves one archive. Unpack it, choose &ldquo;Open
             folder as vault&rdquo; in Obsidian, and start at the page called Start here. It opens
             with no plugin. Each download is recorded in the audit log.
@@ -321,8 +321,8 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
           <li>
             <strong>Connector.</strong> An assistant or a coding agent reads the same pages through
             four read-only tools. Setup:{' '}
-            <a href="/integrations/manager-connector#second-brain">
-              Connect to the Company second brain
+            <a href="/integrations/manager-connector#incident-memory">
+              Connect to incident memory
             </a>
             .
           </li>
@@ -338,11 +338,11 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
               <div className="dot3" />
               <div className="dot3" />
               <div className="dot3" />
-              <div className="url">Acme · Company second brain · Wiki</div>
+              <div className="url">Acme · Incident memory · Wiki</div>
             </div>
             <img
               src="/images/second-brain/wiki-lesson.jpg"
-              alt="The Company second brain page for the sample organization Acme, on its Wiki tab. The page tree on the left has Lessons open; the lesson A connection pool of zero crash-loops checkout-api is in the middle with its properties table; on the right are the pages that link to it, the pages it links to and a local graph."
+              alt="Incident memory page for the sample organization Acme, on its Wiki tab. The page tree on the left has Lessons open; the lesson A connection pool of zero crash-loops checkout-api is in the middle with its properties table; on the right are the pages that link to it, the pages it links to and a local graph."
               loading="lazy"
             />
           </div>
@@ -357,11 +357,11 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
               <div className="dot3" />
               <div className="dot3" />
               <div className="dot3" />
-              <div className="url">Acme · Company second brain · Connect</div>
+              <div className="url">Acme · Incident memory · Connect</div>
             </div>
             <img
               src="/images/second-brain/connect-dialog.jpg"
-              alt="The Connect to the Company second brain dialog over the Company second brain page for the sample organization Acme. It says the connection reads the brain and cannot change it, shows the connector address https://api.landfalls.ai/o/acme/mcp with a Copy button, and has the tabs Claude app, Claude Code and Other, with the three steps for the Claude app showing."
+              alt="The Connect to incident memory dialog over the incident memory page for the sample organization Acme. It says the connection reads incident memory and cannot change it, shows the connector address https://api.landfalls.ai/o/acme/mcp with a Copy button, and has the tabs Claude app, Claude Code and Other, with the three steps for the Claude app showing."
               loading="lazy"
             />
           </div>
@@ -449,7 +449,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
                 </td>
                 <td>
                   Five short instruction files in the Agent Skills format that teach an agent the
-                  layout, how to answer from the brain with citations, how to read the health
+                  layout, how to answer from incident memory with citations, how to read the health
                   report, how to run a review, and how to add your notes.
                 </td>
               </tr>
@@ -513,7 +513,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
           before?&rdquo; lookup, the Edge Bridge, and Beacon&apos;s own tool call all delegate
           through the same one method rather than each growing its own query logic. A change to
           how relevance is computed changes once, for every caller, by construction. When an
-          investigation starts, the room is also offered up to three lessons the brain already
+          investigation starts, the room is also offered up to three lessons incident memory already
           holds that look relevant, beside the related past incidents, each with its maturity and a
           link to why it is held.
         </p>
@@ -565,19 +565,19 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         <p>
           The earlier design proposed at most three findings word for word after an incident and
           waited for a person to accept each one. It concluded nothing and connected nothing: a
-          second incident that showed the same thing made a second entry. The second brain learns
+          second incident that showed the same thing made a second entry. Incident memory learns
           on its own now, and what keeps an unattended writer honest is what it may rest on: only
           findings the room admitted, quoted by the platform rather than by a model, with every
           change in a history a person can read and correct. The shared context is where the
-          room agrees; the second brain only remembers what was agreed. Read alongside{' '}
+          room agrees; incident memory only remembers what was agreed. Read alongside{' '}
           <a href="/architecture/shared-context">Shared context</a>.
         </p>
 
         <h2 id="not-yet">What is not here yet</h2>
         <p>
           No lesson can be edited inside a downloaded vault and sent back: an edit made in Obsidian
-          to a generated page is lost on the next download. Corrections happen on the Company
-          second brain page.
+          to a generated page is lost on the next download. Corrections happen on the
+          incident memory page.
         </p>
       </div>
       <OnThisPage />

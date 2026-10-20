@@ -196,7 +196,7 @@ export class VaultContext {
     return new Map([...this.lessonPath, ...this.resourcePath, ...this.incidentPath, ...this.improvementPath]);
   }
 
-  /** The second brain in Landfall. */
+  /** Incident memory in Landfall. */
   brainUrl(): string {
     const base = this.input.webBaseUrl.replace(/\/+$/, '');
     const query = new URLSearchParams({ org: '1', slug: this.input.org.slug, tab: 'grandbo' });

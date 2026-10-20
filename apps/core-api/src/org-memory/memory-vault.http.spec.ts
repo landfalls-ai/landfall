@@ -21,14 +21,14 @@ jest.mock('../architecture-map/architecture-map.service', () => ({ ArchitectureM
 
 const TENANT = 't-acme';
 const PAGE = { path: 'lessons/Cache stampede.md', title: 'Cache stampede', kind: 'lesson', properties: { type: 'lesson' }, markdown: '# Cache stampede', raw: '---\ntype: lesson\n---\n\n# Cache stampede\n', entryId: 'entry-1', outgoing: [], backlinks: [] };
-const ZIP = zipSync({ 'acme-second-brain/Start here.md': strToU8('# Start here\n') });
+const ZIP = zipSync({ 'acme-incident-memory/Start here.md': strToU8('# Start here\n') });
 
 describe('the vault routes over HTTP', () => {
   let app: INestApplication;
   const vault = {
     tree: jest.fn(async () => ({ generatedAt: '2026-10-02T16:00:00.000Z', org: { slug: 'acme', name: 'Acme' }, pages: [{ path: 'Start here.md', title: 'Start here', kind: 'start', folder: '', summary: 's' }], links: [] })),
     page: jest.fn(async (_slug: string, _tenant: string, path: string) => (path === PAGE.path ? PAGE : { found: false, nearest: [{ path: PAGE.path, title: PAGE.title }] })),
-    archive: jest.fn(async () => ({ bytes: ZIP, filename: 'acme-second-brain-2026-10-02.zip', fileCount: 1 })),
+    archive: jest.fn(async () => ({ bytes: ZIP, filename: 'acme-incident-memory-2026-10-02.zip', fileCount: 1 })),
   };
 
   beforeAll(async () => {
@@ -74,7 +74,7 @@ describe('the vault routes over HTTP', () => {
 
   it('answers 404 with exactly a message and the nearest pages for an unknown path', async () => {
     const res = await request(app.getHttpServer()).get('/o/acme/memory/vault/page').query({ path: 'lessons/Cache stampedes.md' }).expect(404);
-    expect(res.body).toEqual({ message: 'No such page in the second brain.', nearest: [{ path: PAGE.path, title: PAGE.title }] });
+    expect(res.body).toEqual({ message: 'No such page in incident memory.', nearest: [{ path: PAGE.path, title: PAGE.title }] });
   });
 
   it('answers 400 for a missing or traversal-shaped path', async () => {
@@ -94,10 +94,10 @@ describe('the vault routes over HTTP', () => {
       })
       .expect(200);
     expect(res.headers['content-type']).toBe('application/zip');
-    expect(res.headers['content-disposition']).toBe('attachment; filename="acme-second-brain-2026-10-02.zip"');
+    expect(res.headers['content-disposition']).toBe('attachment; filename="acme-incident-memory-2026-10-02.zip"');
     expect(Number(res.headers['content-length'])).toBe(ZIP.length);
     const files = unzipSync(new Uint8Array(res.body as Buffer));
-    expect(Object.keys(files)).toEqual(['acme-second-brain/Start here.md']);
+    expect(Object.keys(files)).toEqual(['acme-incident-memory/Start here.md']);
     expect(vault.archive).toHaveBeenCalledWith('acme', TENANT, 'u-dana');
   });
 });

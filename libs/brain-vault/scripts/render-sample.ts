@@ -28,7 +28,7 @@ import { sampleInput } from '../test/fixture';
 
 const ROOT = join(__dirname, '..', '..', '..');
 
-const TOP = 'acme-second-brain';
+const TOP = 'acme-incident-memory';
 const failures: string[] = [];
 const fail = (message: string): void => {
   failures.push(message);
@@ -58,7 +58,7 @@ for (const file of files) entries[`${TOP}/${file.path}`] = strToU8(file.content)
 const archive = zipSync(entries, { level: 6, mtime: new Date(input.generatedAt) });
 
 // 3. Unzip into a temporary folder: real files, real names.
-const temp = mkdtempSync(join(tmpdir(), 'second-brain-'));
+const temp = mkdtempSync(join(tmpdir(), 'incident-memory-'));
 const unzipped = unzipSync(archive);
 for (const [name, bytes] of Object.entries(unzipped)) {
   if (name.endsWith('/')) continue;

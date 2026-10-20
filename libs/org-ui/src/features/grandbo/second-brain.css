@@ -1,4 +1,4 @@
-/* Company second brain: the mind map (operator, 2026-10-02). Colors come from the
+/* Incident memory: the mind map (operator, 2026-10-02). Colors come from the
  * design tokens only, so the map follows the theme. Category hues use the
  * data-visualization palette, the one place the product uses color for meaning. */
 
@@ -280,7 +280,7 @@
   fill: var(--t3);
 }
 
-/* How far the brain trusts a thought (feature 20261002): a seedling is dotted,
+/* How far incident memory trusts a thought (feature 20261002): a seedling is dotted,
    a growing thought is the plain outline, an established one is heavier. A
    retired thought is left off the map; the rule stays for one reached by a link. */
 .sb-node--m-seedling .sb-node-box {
@@ -517,7 +517,7 @@
   color: var(--t3);
 }
 
-/* Pills: what the brain knows about a thought, read not pressed. */
+/* Pills: what incident memory knows about a thought, read not pressed. */
 .sb-pill {
   display: inline-flex;
   align-items: center;

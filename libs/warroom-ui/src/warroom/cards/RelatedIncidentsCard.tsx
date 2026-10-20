@@ -8,9 +8,9 @@
 // each incident's room stays, since it is navigation, not a mutation.
 //
 // Feature 20261002-second-brain-learning-cycle (FR-025, contracts/rest.md
-// section 5): the same event may carry up to three `beliefs`, lessons the
-// second brain already holds that look relevant here. They are listed under
-// the incidents, each with how far the brain trusts it, and link to the
+// section 5): the same event may carry up to three `beliefs`, lessons
+// incident memory already holds that look relevant here. They are listed under
+// the incidents, each with how far incident memory trusts it, and link to the
 // thought so a responder can read why it is held. Offered, never asserted.
 import React from 'react';
 import { warRoomHost } from '../../host';
@@ -37,7 +37,7 @@ export interface OpenFollowUp {
 
 const FOLLOW_UP_STATUS: Record<OpenFollowUp['status'], string> = { open: 'open', 'in-progress': 'in progress' };
 
-/** A lesson the second brain offers when a room opens (`related.suggested.beliefs`). */
+/** A lesson incident memory offers when a room opens (`related.suggested.beliefs`). */
 export interface OfferedBelief {
   entryId: string;
   title: string;
@@ -183,7 +183,7 @@ export interface RelatedIncidentsCardProps {
   /** FR-034: a read-only viewer sees the card and its links, never the
    * Related / Not related controls. */
   readOnly?: boolean;
-  /** Up to 3 lessons the second brain already holds (feature 20261002). */
+  /** Up to 3 lessons incident memory already holds (feature 20261002). */
   beliefs?: OfferedBelief[];
 }
 
@@ -217,7 +217,7 @@ export function RelatedIncidentsCard({
       </div>
       {offered.length > 0 && (
         <div className="wr-card-beliefs" data-testid="offered-beliefs">
-          <div className="wr-card-subtitle">What the second brain already holds that may apply. Check it against this incident.</div>
+          <div className="wr-card-subtitle">What incident memory already holds that may apply. Check it against this incident.</div>
           <ul className="wr-card-learned-list">
             {offered.map((b) => {
               const to = brain && b.entryId ? `${brain}${brain.includes('?') ? '&' : '?'}thought=${encodeURIComponent(b.entryId)}` : undefined;
@@ -225,7 +225,7 @@ export function RelatedIncidentsCard({
               return (
                 <li key={b.entryId} className="wr-card-learned-row" data-testid="offered-belief">
                   {to ? (
-                    <a className="wr-card-related-link" href={to} onClick={(e) => handleLinkClick(e, to)} title="Open this lesson to see why the brain holds it">
+                    <a className="wr-card-related-link" href={to} onClick={(e) => handleLinkClick(e, to)} title="Open this lesson to see why incident memory holds it">
                       {b.title}
                     </a>
                   ) : (
