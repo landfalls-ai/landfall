@@ -191,7 +191,7 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
   // Replaying is for someone who has been through it once, so it is a menu entry
   // for a finished demo; a first run or a demo in progress has its strip instead.
   const headerOverflow =
-    tab === 'overview' && !hostDemo && guidedDemo.state.kind === 'finished'
+    tab === 'overview' && !hostDemo && !role.isReadOnly && guidedDemo.state.kind === 'finished'
       ? [
           {
             id: 'replay-demo',
@@ -233,20 +233,26 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
               : undefined
           }
           overflow={headerOverflow}
-          primary={{
-            label: '+ Declare incident',
-            onClick: () => setDeclareOpen(true),
-            testId: 'declare-incident',
-          }}
+          // A viewer declares nothing: the server refuses it. Hidden while the role is still
+          // being read, so the button does not appear and then go (landfalls-ai/landfall#2408).
+          primary={
+            role.isReadOnly
+              ? undefined
+              : {
+                  label: '+ Declare incident',
+                  onClick: () => setDeclareOpen(true),
+                  testId: 'declare-incident',
+                }
+          }
         />
-        {declareOpen && <DeclareIncidentDialog slug={slug} onClose={() => setDeclareOpen(false)} />}
+        {declareOpen && !role.isReadOnly && <DeclareIncidentDialog slug={slug} onClose={() => setDeclareOpen(false)} />}
 
           {/* A `<div>`, not a second `<main>` — `.shell-main` above is already
               the page's one `<main>` landmark. */}
         <div className="od-main ds-page-body">
           {tab === 'overview' && (
             <>
-              {hostDemo ?? <GuidedDemoStrip slug={slug} demo={guidedDemo} />}
+              {hostDemo ?? <GuidedDemoStrip slug={slug} demo={guidedDemo} readOnly={role.isReadOnly} />}
               {guidedDemo.error && (
                 <div className="od-inc-banner">
                   <Notice tone="danger">{guidedDemo.error}</Notice>

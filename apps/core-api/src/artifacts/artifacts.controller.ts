@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { ArtifactsService, type UploadArtifactInput } from './artifacts.service';
 
 /**
@@ -31,7 +32,7 @@ interface HttpResponse {
 }
 
 @Controller('o/:slug/incidents/:incidentId/artifacts')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class ArtifactsController {
   constructor(private readonly artifacts: ArtifactsService) {}

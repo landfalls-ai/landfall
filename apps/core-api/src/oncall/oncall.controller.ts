@@ -6,11 +6,12 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { OnCallService, type ResolveArgs } from './oncall.service';
 import { CatchUpService } from './catch-up.service';
 
 @Controller('o/:slug/incidents/:incidentId/oncall')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class OnCallController {
   constructor(

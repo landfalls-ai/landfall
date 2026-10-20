@@ -8,6 +8,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@n
 import { Throttle } from '@nestjs/throttler';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { VoiceService } from './voice.service';
 
 interface SegmentsBody {
@@ -41,7 +42,7 @@ interface CloseStreamBody {
 }
 
 @Controller('o/:slug/incidents/:incidentId/voice')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class VoiceController {
   constructor(private readonly voice: VoiceService) {}

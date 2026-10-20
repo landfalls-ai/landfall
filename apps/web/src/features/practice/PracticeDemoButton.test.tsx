@@ -30,6 +30,13 @@ jest.mock('./api', () => {
   };
 });
 
+// The role the button reads (landfalls-ai/landfall#2408). The real hook reaches the org host and `/me`,
+// which this minimal host does not have; a test sets the role it wants.
+let mockReadOnly = false;
+jest.mock('../../app/useMyRole', () => ({
+  useMyRole: () => ({ role: mockReadOnly ? 'viewer' : 'responder', isAdmin: false, isLoading: false, ready: true, isViewer: mockReadOnly, isReadOnly: mockReadOnly }),
+}));
+
 import React from 'react';
 import { getPracticeCatalog, getPracticeStatus } from './api';
 import { PracticeDemoButton } from './PracticeDemoButton';
@@ -47,6 +54,7 @@ async function show(ui: React.ReactElement): Promise<Mounted> {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockReadOnly = false;
   __resetDemoParamForTests();
   catalogMock.mockResolvedValue({ explanation: EXPLANATION, scenarios: SCENARIOS });
 });
@@ -105,6 +113,27 @@ describe('PracticeDemoButton', () => {
     expect(catalogMock).toHaveBeenCalledWith('acme');
     await click(byTestId(container, 'practice-catalog-close'));
     expect(byTestId(container, 'practice-catalog')).toBeNull();
+  });
+
+  it('a viewer sees no Demo button and no empty-state prompt, and the status is not even asked', async () => {
+    mockReadOnly = true;
+    statusMock.mockResolvedValue({ enabled: true, current: null });
+    const { container } = await show(
+      <>
+        <PracticeDemoButton slug="acme" placement="header" />
+        <PracticeDemoButton slug="acme" placement="empty" />
+      </>,
+    );
+    expect(statusMock).not.toHaveBeenCalled();
+    expect(byTestId(container, 'practice-demo-button')).toBeNull();
+    expect(byTestId(container, 'practice-empty-prompt')).toBeNull();
+    expect(container.textContent).toBe('');
+  });
+
+  it('a responder gets the Demo button, so the viewer case above means something', async () => {
+    statusMock.mockResolvedValue({ enabled: true, current: null });
+    const { container } = await show(<PracticeDemoButton slug="acme" />);
+    expect(byTestId(container, 'practice-demo-button')).not.toBeNull();
   });
 
   it('asks status once for both placements, and the empty state opens the same catalog', async () => {

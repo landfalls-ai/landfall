@@ -186,6 +186,13 @@ Beacon wait; the leaked room `01a153bf-21d3-7a21-b71e-b69c6662e670` was archived
 - The learning review can quote a staged, never-admitted finding: `compactTimeline` in
   `org-learning.service.ts` removes quarantined claims only. Seen on 3 of 4 resolved rooms in
   the T0 soak. Filed as landfalls-ai/landfall#2410.
+
+  Both fixed on 2026-10-20 (`specs/20261020-viewer-read-only/plan.md` and the correction note in
+  `specs/20261002-second-brain-learning-cycle/plan.md`). Rerun of the persona plays with
+  `--end=resolve` on `loop-smoke` against the fixed core-api: 32 checks passed, 0 failed;
+  `viewer-writes-refused` reads `chat.message 403, share-link 403, admit 403, status.changed 403`
+  and `learning-pass-wrote` passed with the model drafting. The harness no longer gives a viewer
+  an agent, since a viewer cannot mint a share link.
 - Local Beacon (`qwen3-coder:30b`) converges on some runs and gives up at the 25-call
   guardrail on others for the same scenario (baseline: 3 give-ups; T1 soak: concluded in 3 m
   30 s to 4 m 39 s). Not a product fault; a model-and-load effect the loop makes visible.

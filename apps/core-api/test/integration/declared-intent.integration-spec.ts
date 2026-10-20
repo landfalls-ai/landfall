@@ -28,6 +28,7 @@ describe('declared investigation intent (story #192, task #231) integration', ()
   let stack: IntegrationStack;
   let server: Server;
   let ownerToken: string;
+  let memberToken: string;
   let viewerToken: string;
   const slug = 'intent-org';
 
@@ -42,21 +43,37 @@ describe('declared investigation intent (story #192, task #231) integration', ()
       .send({ name: 'Intent Org', slug })
       .expect(201);
 
-    // A plain member (viewer role → `member` tuple, no `admin`), so the admin
+    // A plain member (responder role -> `member` tuple, no `admin`), so the admin
     // gate on the toggle can be tested against someone who is genuinely inside
-    // the organization rather than merely unauthenticated.
+    // the organization rather than merely unauthenticated. A responder and not a
+    // viewer: a viewer is read-only (issue #2408) and cannot declare an intent,
+    // which can open a room.
+    const memberEmail = 'intent-member@example.com';
+    await request(server)
+      .post(`/o/${slug}/invitations`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ email: memberEmail, role: 'responder' })
+      .expect(201);
+    const memberInvite = await readTokenFromEmail(stack.mailhogApiUrl, memberEmail);
+    const memberAccept = await request(server)
+      .post('/invitations/accept')
+      .send({ token: memberInvite })
+      .expect(200);
+    memberToken = memberAccept.body.accessToken as string;
+
+    // The read-only member, for the one case that a viewer is refused.
     const viewerEmail = 'intent-viewer@example.com';
     await request(server)
       .post(`/o/${slug}/invitations`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ email: viewerEmail, role: 'viewer' })
       .expect(201);
-    const inviteToken = await readTokenFromEmail(stack.mailhogApiUrl, viewerEmail);
-    const accept = await request(server)
+    const viewerInvite = await readTokenFromEmail(stack.mailhogApiUrl, viewerEmail);
+    const viewerAccept = await request(server)
       .post('/invitations/accept')
-      .send({ token: inviteToken })
+      .send({ token: viewerInvite })
       .expect(200);
-    viewerToken = accept.body.accessToken as string;
+    viewerToken = viewerAccept.body.accessToken as string;
   }, 180_000);
 
   afterAll(async () => {
@@ -94,7 +111,7 @@ describe('declared investigation intent (story #192, task #231) integration', ()
     });
 
     it('refuses even a member who is authenticated and inside the organization', async () => {
-      await declare(viewerToken).expect(404);
+      await declare(memberToken).expect(404);
     });
 
     it('records nothing in the audit log for a refused declaration', async () => {
@@ -117,9 +134,9 @@ describe('declared investigation intent (story #192, task #231) integration', ()
       // switched on, which is what the 404 above protects.
       await request(server)
         .get(`/o/${slug}/edge/auto-attach`)
-        .set('Authorization', `Bearer ${viewerToken}`)
+        .set('Authorization', `Bearer ${memberToken}`)
         .expect(403);
-      await setEnabled(true, viewerToken).expect(403);
+      await setEnabled(true, memberToken).expect(403);
     });
 
     it('refuses an unauthenticated caller', async () => {
@@ -166,7 +183,18 @@ describe('declared investigation intent (story #192, task #231) integration', ()
     it('accepts an ordinary member, not only an admin', async () => {
       // The people who investigate production are not the people who administer
       // the organization. A member-only path would make the feature useless.
-      await declare(viewerToken).expect(200);
+      await declare(memberToken).expect(200);
+    });
+
+    it('refuses a viewer (403): a declaration can open a room, and a viewer writes nothing on an incident', async () => {
+      const incidentsBefore = await stack.prisma.incident.count();
+      const auditBefore = await stack.prisma.auditLogEntry.count({ where: { action: 'edge.intent.declared' } });
+
+      const res = await declare(viewerToken).expect(403);
+
+      expect(JSON.stringify(res.body)).toContain('read-only');
+      expect(await stack.prisma.incident.count()).toBe(incidentsBefore);
+      expect(await stack.prisma.auditLogEntry.count({ where: { action: 'edge.intent.declared' } })).toBe(auditBefore);
     });
 
     it('audits the declaration with the classified fields, attributed to the caller', async () => {
@@ -194,7 +222,7 @@ describe('declared investigation intent (story #192, task #231) integration', ()
       const afterFirst = await stack.prisma.incident.count();
 
       await declare(ownerToken).expect(200);
-      await declare(viewerToken).expect(200);
+      await declare(memberToken).expect(200);
 
       expect(await stack.prisma.incident.count()).toBe(afterFirst);
     });

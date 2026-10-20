@@ -10,11 +10,14 @@
 import React from 'react';
 import { Button } from '../ds';
 import { isEndedStatus } from '../lib/incidentEnd';
+import { READ_ONLY_HINT } from '../lib/readOnly';
 
 export interface ResolveControlProps {
   status: string | null | undefined;
   /** #1132: an archived (finished demo) room offers neither control. */
   archived?: boolean;
+  /** A viewer who may not write: the button stays in view, disabled, and says why. */
+  readOnly?: boolean;
   pending?: boolean;
   /** Already a human sentence (409 → "changed by someone else, refreshed"). */
   error?: string | null;
@@ -26,6 +29,7 @@ export interface ResolveControlProps {
 export function ResolveControl({
   status,
   archived = false,
+  readOnly = false,
   pending = false,
   error,
   onResolve,
@@ -49,7 +53,14 @@ export function ResolveControl({
   return (
     <span className="wr-resolve" data-ds-layer={open && !ended ? '' : undefined}>
       {ended ? (
-        <Button variant="outline" small={compact} busy={pending} onClick={onReopen} title="Reopen this incident">
+        <Button
+          variant="outline"
+          small={compact}
+          busy={pending}
+          disabled={readOnly}
+          onClick={onReopen}
+          title={readOnly ? READ_ONLY_HINT : 'Reopen this incident'}
+        >
           <span className="wr-act-label">{pending ? 'Reopening…' : '↺ Reopen'}</span>
           <span className="wr-act-icon" aria-hidden="true">
             ↺
@@ -60,8 +71,9 @@ export function ResolveControl({
           variant="outline"
           small={compact}
           busy={pending}
+          disabled={readOnly}
           onClick={() => setOpen((v) => !v)}
-          title="Mark this incident resolved"
+          title={readOnly ? READ_ONLY_HINT : 'Mark this incident resolved'}
         >
           <span className="wr-act-label">{pending ? 'Resolving…' : 'Resolve'}</span>
           <span className="wr-act-icon" aria-hidden="true">

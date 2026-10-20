@@ -238,15 +238,12 @@ test('a real 403 surfaces its own message, not the generic fallback', async ({ p
   await expect(error).not.toHaveText('Could not share the arrangement.');
 });
 
-// Not tested here on purpose: `apps/web`'s own host hardcodes `canWrite: true`
-// unconditionally (`warroomUiHost.ts`: "this app only ever renders the room
-// for a signed-in member, so it writes"), and `apps/edge`'s host never sets
-// `canWrite` at all — neither app can reach `canWrite === false` today, a
-// pre-existing gap this feature did not introduce (senior design review
-// finding 5's own note). The read-only branch is real and covered where it
-// IS reachable: `CanvasPanel.test.tsx`'s render test, driving it through the
-// same `readOnly` prop override `RoomBar`/`RoomPanel` already use for exactly
-// this reason.
+// Not driven here: the read-only branch. `apps/web`'s host still sets `canWrite: true`
+// for the whole app, but a member whose role is `viewer` now reaches it through the
+// room page, which passes `readOnly` to the canvas (landfalls-ai/landfall#2408). That
+// branch is covered by `CanvasPanel.test.tsx` and `WarRoomPage.readOnly.test.tsx`, and
+// would need a stub of `GET /me/organizations` that answers `viewer` to run here.
+// `apps/edge`'s host never sets `canWrite`, so the panel cannot reach it.
 
 test('narrow viewport: the offer and its two actions fit at 400px', async ({ page }) => {
   await stubApi(page, [...EVENTS_BASE, shareEvent(5, ['edge-widget-1', 'edge-widget-2'], 'Dana')]);

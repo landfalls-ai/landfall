@@ -179,6 +179,16 @@ describe('Needs attention', () => {
     expect(html).not.toMatch(/[–—]/);
   });
 
+  it('shows a viewer the notification and no way to declare it from here', () => {
+    const html = renderToStaticMarkup(
+      <NeedsAttentionList matches={[match('a', 'unconfirmed')]} declaring={false} onDeclare={noop} readOnly />,
+    );
+    expect(html).toContain('Needs attention');
+    expect(html).toContain('Inferred dependency');
+    expect(html).not.toContain('Declare incident');
+    expect(html).not.toContain('<button');
+  });
+
   it('marks the action busy while one is being declared, and busy only then', () => {
     const html = renderToStaticMarkup(<NeedsAttentionList matches={[match('a', 'established')]} declaring onDeclare={noop} />);
     expect(html).toContain('aria-busy="true"');

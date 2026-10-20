@@ -11,7 +11,16 @@ import React from 'react';
 import { useOnCallSchedule } from './hooks/useOnCallSchedule';
 import { OnCallPanelBody } from './OnCallPanelBody';
 
-export function OnCallPanel({ slug, incident }: { slug: string; incident: string }): React.ReactElement | null {
-  const { view } = useOnCallSchedule(slug, incident);
+/** `readOnly`: a viewer reads the schedule and does not trigger the live resolve that refreshes it. */
+export function OnCallPanel({
+  slug,
+  incident,
+  readOnly = false,
+}: {
+  slug: string;
+  incident: string;
+  readOnly?: boolean;
+}): React.ReactElement | null {
+  const { view } = useOnCallSchedule(slug, incident, { readOnly });
   return <OnCallPanelBody view={view} nowMs={Date.now()} />;
 }

@@ -84,6 +84,7 @@ import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { PrismaService, withTenant } from '@landfall/persistence';
 
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { SignalsProxyGrantService } from '../signals/signals-proxy-grant.service';
 import { isIncidentOpen } from '../signals/incident-open.util';
 import { GuardrailConfigService } from './guardrail-config.service';
@@ -152,7 +153,7 @@ export const ACTION_DECISION_RATE_LIMIT = 240;
 export const ACTION_DECISION_RATE_TTL_MS = 60_000;
 
 @Controller('o/:slug/incidents/:incidentId/edge')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class GuardrailDecisionsController {
   constructor(

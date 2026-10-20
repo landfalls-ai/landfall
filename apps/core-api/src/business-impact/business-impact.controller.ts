@@ -4,6 +4,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Req, 
 import { z } from 'zod';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { BusinessImpactService } from './business-impact.service';
 
@@ -143,7 +144,7 @@ export class BusinessCatalogController {
 
 /** Per incident: any member of the organization reads the impact and reports or withdraws their own report. */
 @Controller('o/:slug/incidents/:incidentId')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class BusinessImpactController {
   constructor(private readonly service: BusinessImpactService) {}

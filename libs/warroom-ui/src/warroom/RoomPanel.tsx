@@ -31,7 +31,9 @@ import {
   type ContextAttachInput,
   type Presence,
 } from '../api/warroom';
+import { Notice } from '../ds';
 import { warRoomHost } from '../host';
+import { VIEWER_NOTICE } from '../lib/readOnly';
 import { projectAttachments } from '../lib/projections/attachments';
 import type { ConfirmMappingInput } from './cards/ChangeCard';
 import type { MarkAppliedHandler } from './hooks/useMarkApplied';
@@ -521,8 +523,13 @@ export function RoomPanel({
         onMarkApplied={isReadOnly ? undefined : onMarkApplied}
         fold={chatFold}
       />
-      {/* FR-034: a read-only viewer sees the feed and no composer. */}
-      {!isReadOnly && (
+      {/* FR-034: a read-only viewer sees the feed and no composer. One quiet line stands where it
+          would be, so the missing message box has a reason (landfalls-ai/landfall#2408). */}
+      {isReadOnly ? (
+        <div className="wr-viewer-notice" data-testid="viewer-notice">
+          <Notice tone="info">{VIEWER_NOTICE}</Notice>
+        </div>
+      ) : (
         <div className="wr-composer-stack">
           {/* FR-023: the same chips, compact, right above the box. */}
           <ContextStrip attachments={attachments} compact onDetach={onDetach} pendingSeqs={detaching} />

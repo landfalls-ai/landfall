@@ -28,6 +28,13 @@
   flex-direction: column;
   min-width: 0;
 }
+/* A viewer's one line where the message box would be. */
+.wr-viewer-notice {
+  flex: none;
+  min-width: 0;
+  padding: 8px 14px;
+  border-top: 1px solid var(--hair);
+}
 .wr-ctxstrip--compact {
   padding: 8px 14px 0;
   border-bottom: none;

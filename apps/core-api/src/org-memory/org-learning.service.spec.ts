@@ -12,7 +12,7 @@ import { MemoryLearnedPayloadSchema, LearningReviewSchema } from '@landfall/cont
 import { admittedEvent, stagedEvent, withdrawnEvent } from '@landfall/vetting';
 import { InMemoryMemoryRetriever, InMemoryMemoryStore, type MemoryEntry, type ValidatedLearningDraft } from '@landfall/org-memory';
 import type { IncidentObservationInput } from '@landfall/architecture-map';
-import { OrgLearningService, closingSeqOf, isSyntheticRoom } from './org-learning.service';
+import { OrgLearningService, closingSeqOf, isSyntheticRoom, withheldSourceSeqs, withheldStatements } from './org-learning.service';
 import { OrgMemoryDowngradeService } from './org-memory-downgrade.service';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import type { StoredLearningReview, StoredReviewBody } from './learning-review.store';
@@ -72,8 +72,23 @@ class Room {
   finding(text: string, resource: string): number {
     return this.append('agent.finding', { text, resource }, 'system');
   }
-  stage(statement: string, findingSeq: number | null, claimClass: 'causal' | 'observation' | 'correlation' | 'directive' = 'causal'): number {
-    const provenance = findingSeq === null ? [] : [{ sourceType: 'finding' as const, sourceSeq: findingSeq, quote: 'q' }];
+  /** What an edge agent's `share_with_room` appends for a finding: a GATED row,
+   * held back from every other reader until a claim its author staged for it is
+   * admitted (edge.service.ts). */
+  edgeFinding(text: string, agentInstanceId = 'agent-1'): number {
+    return this.append('edge.finding', { text, gated: true, humanActorId: DANA.humanActorId, agentInstanceId });
+  }
+  /** Beacon's hypothesis row: not gated, and a claim is staged from it. */
+  hypothesis(statement: string): number {
+    return this.append('agent.hypothesis.raised', { statement }, 'system');
+  }
+  stage(
+    statement: string,
+    findingSeq: number | null,
+    claimClass: 'causal' | 'observation' | 'correlation' | 'directive' = 'causal',
+    sourceType: 'finding' | 'hypothesis' | 'chat' = 'finding',
+  ): number {
+    const provenance = findingSeq === null ? [] : [{ sourceType, sourceSeq: findingSeq, quote: 'q' }];
     const b = stagedEvent({ claimClass, statement, provenance, actor: DANA }, at(this.timeline.length));
     return this.append(b.type, b.payload);
   }
@@ -430,7 +445,10 @@ describe('OrgLearningService.run: with a model, the host still decides', () => {
     const a = h.room(INCIDENT_A);
     a.append('incident.triggered', { source: 'datadog', title: 'CPU high on checkout', entity: { kind: 'service', id: 'checkout-api' } }, 'system');
     const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
-    a.stage('WAITING-THEORY the cache was the real cause', a.finding('cache looked odd', 'cache'));
+    // The finding the claim rests on says the same words as the claim (that is
+    // what the room stages), so this fails if the source row reaches the model.
+    const theory = 'WAITING-THEORY the cache was the real cause';
+    a.stage(theory, a.finding(theory, 'cache'));
     a.close();
     synthesizeLearningReview.mockResolvedValue(
       modelDraft(
@@ -453,8 +471,10 @@ describe('OrgLearningService.run: with a model, the host still decides', () => {
     expect(opts.cancelSignal).toBeInstanceOf(AbortSignal);
     expect(input['claims']).toEqual([{ seq: c1, kind: 'causal', statement: 'checkout-api pool exhaustion caused the 5xx', resource: 'checkout-api' }]);
     expect(Object.keys(input).sort()).toEqual(['claims', 'incident', 'knownBeliefs', 'knownElements', 'remediations', 'timeline', 'timings']);
-    // A claim the room never admitted is not shown as a finding, or at all.
+    // A claim the room never admitted is not shown as a finding, or at all, and
+    // neither is the row it rests on (issue #2410).
     expect(JSON.stringify(input)).not.toContain('WAITING-THEORY');
+    expect(JSON.stringify(input['timeline'])).toContain('checkout-api looked wrong'); // the admitted claim's source is still shown
     // Entry ids never reach the model.
     expect(JSON.stringify(input['knownBeliefs'])).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
 
@@ -653,6 +673,232 @@ describe('OrgLearningService.run: with a model, the host still decides', () => {
 
     expect(loadDiagnosisEngine).not.toHaveBeenCalled();
     expect(synthesizeLearningReview).not.toHaveBeenCalled();
+  });
+});
+
+// Issue #2410: a finding staged and never admitted reached the stored review
+// through its SOURCE row (the gated edge.finding row, or Beacon's
+// agent.hypothesis.raised row), which the model was shown as "Finding: ..." and
+// which the host then quoted as evidence. The timeline is now read the way every
+// other model reader reads it (`agentVisible`), a row that only an unadmitted
+// claim rests on is left out, and the validator refuses a text that repeats a
+// claim outside the main context.
+describe('OrgLearningService.run: a finding nobody admitted is nowhere in the review (issue #2410)', () => {
+  const STAGED = 'STAGED-ONLY-MARKER the replica lost quorum at 14:02 because the failover skipped fencing';
+
+  function modelHarness(): Harness {
+    const h = harness();
+    h.config.orgLearning.useModel = true;
+    return h;
+  }
+  const inputOf = (): Record<string, unknown> => (synthesizeLearningReview.mock.calls[0] as [unknown, Record<string, unknown>])[1];
+  /** Everything the pass stored or wrote: both halves of the review row, and every memory entry. */
+  const everythingStored = async (h: Harness): Promise<string> => JSON.stringify([[...h.reviews.values()], await h.entries(), h.observed, h.improvements]);
+  /** A model that echoes the staged words in prose, a lesson and a recommendation, and cites the source seq. */
+  const leakingDraft = (c1: number, sourceSeq: number): Record<string, unknown> =>
+    modelDraft(
+      [draftLesson([c1]), draftLesson([c1], { lens: 'response', title: 'Failover skips fencing', statement: `Observed during failover: ${STAGED}.` })],
+      {
+        narrative: [
+          { text: `The room was told: ${STAGED}.`, evidenceSeqs: [sourceSeq] },
+          { text: 'The pool ran out and requests queued.', evidenceSeqs: [c1, sourceSeq] },
+        ],
+        recommendations: [{ kind: 'prevent', title: 'Enforce fencing in the failover script', endState: STAGED, priority: 'p1', lessonIndex: 1 }],
+      },
+    );
+
+  it('a gated edge finding that was staged and never admitted: not in the model input, and not in the stored review even when the model echoes it', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    a.append('incident.triggered', { source: 'datadog', title: 'CPU high on checkout', entity: { kind: 'service', id: 'checkout-api' } }, 'system');
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    const edgeSeq = a.edgeFinding(STAGED);
+    a.stage(STAGED, edgeSeq); // the same words, as the edge staging writes it; never admitted
+    a.close();
+    synthesizeLearningReview.mockResolvedValue(leakingDraft(c1, edgeSeq));
+
+    const result = await run(h, INCIDENT_A);
+
+    expect(result).toMatchObject({ status: 'learned', generatedBy: 'model' });
+    expect(synthesizeLearningReview).toHaveBeenCalledTimes(1);
+    const input = inputOf();
+    expect(JSON.stringify(input)).not.toContain('STAGED-ONLY-MARKER');
+    expect((input['timeline'] as Array<{ seq: number }>).map((r) => r.seq)).not.toContain(edgeSeq);
+    // The room's other rows are still shown: the filter is not an empty timeline.
+    expect(JSON.stringify(input['timeline'])).toContain('checkout-api looked wrong');
+    expect(JSON.stringify(input['timeline'])).toContain('CPU high on checkout');
+
+    const stored = [...h.reviews.values()][0];
+    expect(await everythingStored(h)).not.toContain('STAGED-ONLY-MARKER');
+    // The leaking narrative item, lesson and recommendation were refused and counted; the clean ones stayed.
+    expect(stored.review!.dropped).toBe(3);
+    expect(stored.review!.narrative.map((n) => n.text)).toEqual(['The pool ran out and requests queued.']);
+    expect(stored.review!.lessons.map((l) => l.lens)).toEqual(['stability']);
+    expect(stored.review!.recommendations).toEqual([]);
+  });
+
+  it('a Beacon hypothesis that was staged and never admitted: not in the model input, and not in the stored review even when the model echoes it', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    const hypSeq = a.hypothesis(STAGED);
+    a.stage(STAGED, hypSeq, 'causal', 'hypothesis'); // Beacon's claim for its own hypothesis; never admitted
+    a.close();
+    synthesizeLearningReview.mockResolvedValue(leakingDraft(c1, hypSeq));
+
+    await run(h, INCIDENT_A);
+
+    const input = inputOf();
+    expect(JSON.stringify(input)).not.toContain('STAGED-ONLY-MARKER');
+    expect((input['timeline'] as Array<{ seq: number }>).map((r) => r.seq)).not.toContain(hypSeq);
+    expect(JSON.stringify(input['timeline'])).toContain('checkout-api looked wrong');
+    expect(await everythingStored(h)).not.toContain('STAGED-ONLY-MARKER');
+    expect([...h.reviews.values()][0].review!.dropped).toBe(3);
+  });
+
+  it('a withdrawn claim is treated like a staged one: its source row and its words stay out', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    const edgeSeq = a.edgeFinding(STAGED);
+    a.withdraw(a.stage(STAGED, edgeSeq));
+    const hypSeq = a.hypothesis(`${STAGED}, said again by Beacon`);
+    a.withdraw(a.stage(`${STAGED}, said again by Beacon`, hypSeq, 'causal', 'hypothesis'));
+    a.close();
+    synthesizeLearningReview.mockResolvedValue(leakingDraft(c1, edgeSeq));
+
+    await run(h, INCIDENT_A);
+
+    expect(JSON.stringify(inputOf())).not.toContain('STAGED-ONLY-MARKER');
+    expect(await everythingStored(h)).not.toContain('STAGED-ONLY-MARKER');
+  });
+
+  it('a gated edge finding whose claim was never staged (staging lagged or failed) is held back by the room filter alone', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    a.edgeFinding('RAW-EDGE-DETAILS fencing token 41 was reused after the failover'); // no claim cites it, so only the gate flag hides it
+    a.close();
+    synthesizeLearningReview.mockResolvedValue(modelDraft([draftLesson([c1])]));
+
+    await run(h, INCIDENT_A);
+
+    expect(JSON.stringify(inputOf())).not.toContain('RAW-EDGE-DETAILS');
+  });
+
+  it('a Beacon hypothesis row is held back by its unadmitted claim alone, when the claim paraphrases it (the row is not gated)', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    const hypSeq = a.hypothesis('RAW-BEACON-DETAILS the lease expired while the writer paused');
+    a.stage('a paused writer outlived its lease', hypSeq, 'causal', 'hypothesis');
+    a.close();
+    synthesizeLearningReview.mockResolvedValue(modelDraft([draftLesson([c1])]));
+
+    await run(h, INCIDENT_A);
+
+    expect(JSON.stringify(inputOf())).not.toContain('RAW-BEACON-DETAILS');
+  });
+
+  it('a row an admitted claim also cites stays: the admitted claim vouches for its source', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    const shared = a.finding('checkout-api connection pool at 100 of 100', 'checkout-api');
+    const admitted = a.stage('checkout-api pool exhaustion caused the 5xx', shared);
+    a.admit(admitted);
+    a.stage('WAITING-THEORY a second reading of the same finding', shared); // staged, never admitted, cites the same row
+    a.close();
+    synthesizeLearningReview.mockResolvedValue(modelDraft([draftLesson([admitted])]));
+
+    await run(h, INCIDENT_A);
+
+    const timeline = inputOf()['timeline'] as Array<{ seq: number; text: string }>;
+    expect(timeline.map((r) => r.seq)).toContain(shared);
+    expect(JSON.stringify(inputOf())).not.toContain('WAITING-THEORY');
+  });
+
+  it('a human chat message or a remediation that repeats the staged words is withheld too, while an unrelated chat message is not', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    a.stage(STAGED, a.edgeFinding(STAGED));
+    a.append('chat.message', { text: `I think this is it: ${STAGED.toLowerCase()}` }); // not cited by any claim
+    a.append('chat.message', { text: 'Paging the database owner now.' });
+    a.append('remediation.proposed', { remediationId: 'rem-1', description: `Fix this: ${STAGED}`, dryRunPreview: 'x' }, 'system');
+    a.append('remediation.proposed', { remediationId: 'rem-2', description: 'Add backoff to storefront retries', dryRunPreview: 'retry config' }, 'system');
+    a.close();
+    synthesizeLearningReview.mockResolvedValue(modelDraft([draftLesson([c1])]));
+
+    await run(h, INCIDENT_A);
+
+    const input = inputOf();
+    // Case-folded: the chat message wrote the words in lower case.
+    expect(JSON.stringify(input).toLowerCase()).not.toContain('staged-only-marker');
+    expect(JSON.stringify(input).toLowerCase()).not.toContain('replica lost quorum');
+    expect(JSON.stringify(input['timeline'])).toContain('Paging the database owner now.');
+    expect((input['remediations'] as Array<{ description: string }>).map((r) => r.description)).toEqual(['Add backoff to storefront retries']);
+  });
+
+  it('with the gate off nothing is staged, and the timeline is shown as before (only a withdrawn claim holds its row back)', async () => {
+    const h = modelHarness();
+    h.admission.effectiveGate.mockResolvedValue({ gateEnabled: false, mode: 'off' } as never);
+    const a = h.room(INCIDENT_A);
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    const seen = a.finding('retries doubled the load on orders-db', 'orders-db');
+    a.stage('retries amplified the database load', seen);
+    const gone = a.finding('WITHDRAWN-MARKER the cache was the real cause', 'cache');
+    a.withdraw(a.stage('WITHDRAWN-MARKER the cache was the real cause', gone));
+    a.close();
+    synthesizeLearningReview.mockResolvedValue(modelDraft([draftLesson([c1])]));
+
+    await run(h, INCIDENT_A);
+
+    const input = inputOf();
+    expect(JSON.stringify(input['timeline'])).toContain('retries doubled the load on orders-db');
+    expect(JSON.stringify(input)).not.toContain('WITHDRAWN-MARKER');
+  });
+
+  it('the model is not asked at all when nothing was admitted, so a room of staged findings leaves no review', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    a.stage(STAGED, a.edgeFinding(STAGED));
+    a.close();
+
+    await expect(run(h, INCIDENT_A)).resolves.toEqual({ status: 'empty' });
+    expect(synthesizeLearningReview).not.toHaveBeenCalled();
+    expect(h.reviews.size).toBe(0);
+  });
+});
+
+describe('withheldSourceSeqs and withheldStatements (issue #2410)', () => {
+  const claim = (seq: number, ...sources: number[]) => ({ seq, provenance: sources.map((sourceSeq) => ({ sourceSeq })) });
+
+  it('the rows only a staged or withdrawn claim cites are withheld', () => {
+    const claims = [claim(10, 3), claim(11, 4, 5), claim(12, 6)];
+    expect([...withheldSourceSeqs(claims, new Set([12]), new Set())].sort()).toEqual([3, 4, 5]);
+    expect([...withheldSourceSeqs(claims, new Set(), new Set())].sort()).toEqual([3, 4, 5, 6]);
+  });
+
+  it('a row an admitted claim also cites is not withheld, whoever else cites it', () => {
+    const claims = [claim(10, 3, 4), claim(11, 4), claim(12, 5)];
+    expect([...withheldSourceSeqs(claims, new Set([10]), new Set())].sort()).toEqual([5]);
+  });
+
+  it('a quarantined claim is not in the main context even when its state reads admitted', () => {
+    const claims = [claim(10, 3), claim(11, 3)];
+    expect([...withheldSourceSeqs(claims, new Set([10, 11]), new Set([10]))]).toEqual([]); // 11 is admitted and cites 3
+    expect([...withheldSourceSeqs([claim(10, 3)], new Set([10]), new Set([10]))]).toEqual([3]);
+  });
+
+  it('a claim with no provenance, or a source without a seq, withholds nothing', () => {
+    expect(withheldSourceSeqs([{ seq: 10 }, { seq: 11, provenance: [{}] }, claim(12)], new Set(), new Set()).size).toBe(0);
+    expect(withheldSourceSeqs([], new Set(), new Set()).size).toBe(0);
+  });
+
+  it('the statements of claims outside the main context are read from the claim.staged rows, a withdrawn claim included', () => {
+    const staged = (seq: number, statement: string, statementText?: string) => ({ seq, type: 'claim.staged', payload: { statement, ...(statementText ? { statementText } : {}) } });
+    const events = [staged(1, 'admitted words'), staged(2, 'staged words', 'staged words,\nwith a line break'), staged(3, 'withdrawn words'), staged(4, 'quarantined words'), { seq: 5, type: 'chat.message', payload: { text: 'not a claim' } }];
+    expect(withheldStatements(events, new Set([1, 4]), new Set([4]))).toEqual(['staged words', 'staged words,\nwith a line break', 'withdrawn words', 'quarantined words']);
   });
 });
 

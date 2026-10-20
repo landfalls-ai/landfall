@@ -11,6 +11,7 @@ import {
   elementTypeOfKind,
   namesAParticipant,
   validateLearningDraft,
+  withheldMatcher,
   type BeliefForLearning,
   type KnownBelief,
   type LearningClaim,
@@ -317,6 +318,137 @@ describe('validateLearningDraft', () => {
     const out = validateLearningDraft({ lessons: [draftLesson(), draftLesson({ title: 'said again' })] }, ctx());
     expect(out.lessons).toHaveLength(1);
     expect(out.dropped).toBe(0);
+  });
+
+  // Issue #2410: the host keeps unadmitted words out of what the model is shown;
+  // these are the checks that do not rely on it.
+  describe('words of a claim the room never admitted (withheldStatements)', () => {
+    const STAGED = 'The replica lost quorum at 14:02 because the failover script skipped the fencing step';
+    const withheld = ctx({ withheldStatements: [STAGED] });
+    const MARKER = 'THE replica LOST   quorum at 14:02 because the failover script skipped the FENCING step';
+
+    it('drops and counts narrative, contributing factors and went-well items whose text repeats it, folded for case and spacing', () => {
+      const out = validateLearningDraft(
+        {
+          narrative: [{ text: `Beacon reported that ${MARKER}.`, evidenceSeqs: [7] }, { text: 'The pool ran out and requests queued.', evidenceSeqs: [7] }],
+          contributingFactors: [{ text: STAGED, evidenceSeqs: [] }],
+          wentWell: [{ text: 'Rollback was quick.', evidenceSeqs: [] }, { text: `Note: ${STAGED}`, evidenceSeqs: [7] }],
+        },
+        withheld,
+      );
+      expect(out.narrative.map((n) => n.text)).toEqual(['The pool ran out and requests queued.']);
+      expect(out.contributingFactors).toEqual([]);
+      expect(out.wentWell.map((n) => n.text)).toEqual(['Rollback was quick.']);
+      expect(out.dropped).toBe(3);
+      expect(JSON.stringify(out)).not.toMatch(/quorum/i);
+    });
+
+    it('drops and counts a lesson, an element, a relationship and a recommendation whose model-written text repeats it', () => {
+      const out = validateLearningDraft(
+        {
+          lessons: [
+            draftLesson({ title: 'Fencing is skipped during failover', statement: `Observed: ${STAGED}.` }),
+            draftLesson({ lens: 'architecture', reasoning: STAGED }),
+            draftLesson({ lens: 'continuity', title: 'A title that repeats it', statement: 'A statement that is fine.', relatesTo: { ref: 'B1', relation: 'confirms', reason: STAGED } }),
+            draftLesson({ lens: 'response', statement: 'Rolling the deploy back restored the pool.' }),
+          ],
+          architecture: {
+            elements: [
+              { key: 'orders-db', type: 'database', title: 'orders-db', reasoning: STAGED, evidenceSeqs: [9] },
+              { key: 'checkout-api', type: 'service', title: 'checkout-api', reasoning: 'the failing service', evidenceSeqs: [7] },
+            ],
+            relationships: [
+              { from: 'checkout-api', to: 'payments-gw', reasoning: STAGED, evidenceSeqs: [7] },
+              { from: 'checkout-api', to: 'payments-gw', reasoning: 'requests to the gateway failed together', evidenceSeqs: [7] },
+            ],
+          },
+          recommendations: [
+            { kind: 'prevent', title: 'Fix the fencing step', endState: `So that: ${STAGED}`, priority: 'p1' },
+            { kind: 'prevent', title: STAGED, endState: 'done', priority: 'p1' },
+            { kind: 'prevent', title: 'Set a floor on the pool size', endState: 'a deploy cannot go below it', priority: 'p1' },
+          ],
+        },
+        withheld,
+      );
+      expect(out.lessons.map((l) => l.lens)).toEqual(['response']);
+      expect(out.elements.map((e) => e.key)).toEqual(['checkout-api']);
+      expect(out.relationships.map((r) => r.reasoning)).toEqual(['requests to the gateway failed together']);
+      expect(out.recommendations.map((r) => r.title)).toEqual(['Set a floor on the pool size']);
+      // 3 lessons + 1 element + 1 relationship + 2 recommendations.
+      expect(out.dropped).toBe(7);
+      expect(JSON.stringify(out)).not.toMatch(/quorum/i);
+    });
+
+    it('drops a lesson whose related-belief reason repeats it, but only when the related belief is real', () => {
+      const real = validateLearningDraft({ lessons: [draftLesson({ relatesTo: { ref: 'B1', relation: 'confirms', reason: STAGED } })] }, withheld);
+      expect(real.lessons).toEqual([]);
+      expect(real.dropped).toBe(1);
+      // A ref the host never offered is stripped, reason and all, so nothing is stored.
+      const stripped = validateLearningDraft({ lessons: [draftLesson({ relatesTo: { ref: 'B9', relation: 'confirms', reason: STAGED } })] }, withheld);
+      expect(stripped.lessons).toHaveLength(1);
+      expect(stripped.lessons[0].relatesTo).toBeUndefined();
+      expect(JSON.stringify(stripped)).not.toMatch(/quorum/i);
+    });
+
+    it('drops prose whose evidence quote is a timeline row that repeats it, though the model never wrote the words', () => {
+      const rows = [{ seq: 3, type: 'chat.message', at: AT, text: `Chat: ${STAGED}` }, { seq: 4, type: 'status.changed', at: AT, text: 'status changed to investigating' }];
+      const out = validateLearningDraft(
+        { narrative: [{ text: 'Someone had a theory about the failover.', evidenceSeqs: [3] }, { text: 'The room started investigating.', evidenceSeqs: [4] }] },
+        ctx({ timeline: rows, withheldStatements: [STAGED] }),
+      );
+      expect(out.narrative.map((n) => n.text)).toEqual(['The room started investigating.']);
+      expect(out.narrative[0].evidence).toEqual([{ seq: 4, quote: 'status changed to investigating' }]);
+      expect(out.dropped).toBe(1);
+    });
+
+    it('still quotes a timeline row that does not repeat it', () => {
+      const out = validateLearningDraft({ narrative: [{ text: 'The room started investigating.', evidenceSeqs: [3] }] }, withheld);
+      expect(out.narrative).toEqual([{ text: 'The room started investigating.', evidence: [{ seq: 3, quote: 'status changed to investigating' }] }]);
+      expect(out.dropped).toBe(0);
+    });
+
+    it('a statement shorter than 24 folded characters is matched only by a whole text that equals it', () => {
+      const short = validateLearningDraft(
+        {
+          narrative: [{ text: 'Cache is down', evidenceSeqs: [] }, { text: 'Then the cache is down alert fired and paged the owner.', evidenceSeqs: [] }],
+          lessons: [draftLesson({ statement: 'When the cache is down, checkout-api returns 5xx.' })],
+        },
+        ctx({ withheldStatements: ['  cache IS down '] }),
+      );
+      expect(short.narrative.map((n) => n.text)).toEqual(['Then the cache is down alert fired and paged the owner.']);
+      expect(short.lessons).toHaveLength(1);
+      expect(short.dropped).toBe(1);
+      // Exactly 24 folded characters is long enough to match inside a sentence.
+      const edge = 'twenty four characters!!'; // 24
+      expect(edge).toHaveLength(24);
+      expect(validateLearningDraft({ narrative: [{ text: `So: ${edge}`, evidenceSeqs: [] }] }, ctx({ withheldStatements: [edge] })).narrative).toEqual([]);
+    });
+
+    it('words that an admitted statement also contains are not withheld: the same words stand in the main context', () => {
+      const admitted = claim(11, 'Checkout-API pool exhaustion caused the 5xx burst at 14:02');
+      const out = validateLearningDraft(
+        { lessons: [draftLesson({ statement: 'pool exhaustion caused the 5xx burst at 14:02, so raise the pool.', evidenceSeqs: [11] })] },
+        ctx({ claims: [admitted], withheldStatements: ['pool exhaustion caused the 5xx burst'] }),
+      );
+      expect(out.lessons).toHaveLength(1);
+      expect(out.dropped).toBe(0);
+    });
+
+    it('a context with no withheld statements validates exactly as before', () => {
+      const draft = { narrative: [{ text: STAGED, evidenceSeqs: [] }], lessons: [draftLesson({ statement: STAGED })] };
+      expect(validateLearningDraft(draft, ctx())).toEqual(validateLearningDraft(draft, ctx({ withheldStatements: [] })));
+      expect(validateLearningDraft(draft, ctx()).dropped).toBe(0);
+    });
+  });
+
+  describe('withheldMatcher', () => {
+    it('folds case and runs of whitespace, ignores blank statements, and never matches blank text', () => {
+      const matches = withheldMatcher(['', '   ', 'The   Replica LOST quorum at 14:02 in staging']);
+      expect(matches('so the replica lost quorum at 14:02 in staging, then')).toBe(true);
+      expect(matches('the replica lost quorum')).toBe(false);
+      expect(matches('')).toBe(false);
+      expect(withheldMatcher([])('anything at all')).toBe(false);
+    });
   });
 });
 

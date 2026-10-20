@@ -22,8 +22,10 @@ import {
 } from './incident-share.service';
 import { IncidentsService } from './incidents.service';
 import { isSyntheticTimeline } from './incident-events';
+import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { MailerService } from '../onboarding/mailer.service';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 
 interface RedeemBody {
   ticket?: string;
@@ -39,10 +41,12 @@ export class IncidentShareController {
   ) {}
 
   /** Mint a human-facing share link on demand (US4). Guarded: only an
-   * authenticated member of this incident's org may generate one. */
+   * authenticated member of this incident's org may generate one, and a
+   * read-only role (a viewer) may not (issue #2408). */
   @Post()
   @HttpCode(201)
-  @UseGuards(SessionAuthGuard)
+  @UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
+  @RequirePermission('member', { objectType: 'organization', param: 'slug' })
   async mint(
     @Param('slug') slug: string,
     @Param('incidentId') incidentId: string,
@@ -65,7 +69,8 @@ export class IncidentShareController {
    */
   @Post('invite')
   @HttpCode(202)
-  @UseGuards(SessionAuthGuard)
+  @UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
+  @RequirePermission('member', { objectType: 'organization', param: 'slug' })
   async invite(
     @Param('slug') slug: string,
     @Param('incidentId') incidentId: string,

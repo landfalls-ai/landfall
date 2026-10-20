@@ -3,13 +3,14 @@ import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { DiagnoseBodySchema, type DiagnoseBody } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { presenceFromTimeline } from '../oncall/oncall-presence';
 import { isGuidedDemoMarker } from '../incidents/incident-events';
 import { DiagnosisLauncher } from './diagnosis-launcher';
 import { IncidentsService } from '../incidents/incidents.service';
 
 @Controller('o/:slug/incidents/:incidentId')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class DiagnosisController {
   constructor(

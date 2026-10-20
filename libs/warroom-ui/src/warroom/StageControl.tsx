@@ -7,6 +7,7 @@
 import React from 'react';
 import { Button } from '../ds';
 import type { LifecycleStage } from '../api/incidents';
+import { READ_ONLY_HINT } from '../lib/readOnly';
 
 /** The four stages in the order an incident moves through them. */
 export const STAGES: readonly LifecycleStage[] = ['triggered', 'converging', 'mitigating', 'landfall'];
@@ -34,6 +35,8 @@ export interface StageControlProps {
    * mitigated, recovered, done; `lib/incidentEnd.ts`). Like an archived room it
    * offers no stage advance: a resolved room showing "→ Converging" was wrong. */
   ended?: boolean;
+  /** A viewer who may not write: the stages stay in view, disabled, and say why. */
+  readOnly?: boolean;
   pending?: boolean;
   error?: string | null;
   onAdvance: (stage: LifecycleStage) => void;
@@ -52,6 +55,7 @@ export function StageControl({
   stage,
   archived = false,
   ended = false,
+  readOnly = false,
   pending = false,
   error,
   onAdvance,
@@ -73,9 +77,17 @@ export function StageControl({
               key={s}
               type="button"
               className="wr-pick"
-              disabled={pending || !isNext}
+              disabled={readOnly || pending || !isNext}
               aria-current={isCurrent ? 'step' : undefined}
-              title={isNext ? `Advance to ${STAGE_LABEL[s]}` : isCurrent ? undefined : 'Stages move forward one step at a time'}
+              title={
+                readOnly
+                  ? READ_ONLY_HINT
+                  : isNext
+                    ? `Advance to ${STAGE_LABEL[s]}`
+                    : isCurrent
+                      ? undefined
+                      : 'Stages move forward one step at a time'
+              }
               onClick={() => onAdvance(s)}
             >
               {isNext && pending ? 'Advancing…' : STAGE_LABEL[s]}
@@ -99,8 +111,9 @@ export function StageControl({
           variant="outline"
           small={compact}
           busy={pending}
+          disabled={readOnly}
           onClick={() => onAdvance(next)}
-          title={`Advance to ${STAGE_LABEL[next]}`}
+          title={readOnly ? READ_ONLY_HINT : `Advance to ${STAGE_LABEL[next]}`}
         >
           {pending ? 'Advancing…' : `→ ${STAGE_LABEL[next]}`}
         </Button>

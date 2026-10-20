@@ -207,6 +207,20 @@ describe('<ContextView> as a Ledger', () => {
     expect((html.match(/title="You are not permitted to vote in this room"/g) ?? []).length).toBeGreaterThanOrEqual(4);
   });
 
+  // landfalls-ai/landfall#2408: the room page hands a viewer `canVote` false and `canPropose` false.
+  it('offers no Propose to a viewer, and still lists every item, with the votes disabled and saying why', () => {
+    const html = render({ canVote: false, canPropose: false, initialOpen: ['finding:7', 'finding:25', 'finding:5'] });
+    expect(html).not.toContain('+ Propose');
+    expect(html).not.toContain('data-testid="context-propose"');
+    expect(html).toContain('data-testid="context-view"');
+    expect((html.match(/title="You are not permitted to vote in this room"/g) ?? []).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('keeps Propose when only voting is off, as in the Edge panel for a guest (canPropose defaults on)', () => {
+    expect(render({ canVote: false })).toContain('+ Propose');
+    expect(render({})).toContain('+ Propose');
+  });
+
   it('shows the loading and error states', () => {
     mockedUseGovernance.mockReturnValue(hook({ view: undefined, isLoading: true }));
     expect(render()).toContain('Loading the shared context');

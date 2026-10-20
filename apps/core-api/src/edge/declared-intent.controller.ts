@@ -21,6 +21,7 @@ import {
 } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import { DeclaredIntentService } from './declared-intent.service';
 import {
   SessionThrottlerGuard,
@@ -29,7 +30,10 @@ import {
 } from './session-throttle.guard';
 
 @Controller('o/:slug/edge/declared-intent')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+// ReadOnlyRoleGuard: a declaration can open a room (join-before-create), so a
+// viewer is refused here like on every incident write (issue #2408). It leaves
+// the unknown-organization case to this controller's own 404.
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 // notFoundOnUnresolved: an unknown slug must look identical to a disabled
 // org (see DeclaredIntentService.requireEnabledTenant) — a 403 here instead
 // would tell the caller "this org exists and could turn the feature on",

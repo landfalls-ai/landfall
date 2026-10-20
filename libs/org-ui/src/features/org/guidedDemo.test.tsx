@@ -21,12 +21,13 @@ describe('guidedDemoState', () => {
   });
 });
 
-function renderStrip(state: GuidedDemo['state'], extra: Partial<GuidedDemo> = {}): string {
+function renderStrip(state: GuidedDemo['state'], extra: Partial<GuidedDemo> = {}, readOnly = false): string {
   const client = new QueryClient();
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <GuidedDemoStrip
         slug="acme"
+        readOnly={readOnly}
         demo={{ state, start: () => undefined, starting: false, error: null, ...extra }}
       />
     </QueryClientProvider>,
@@ -48,6 +49,11 @@ describe('<GuidedDemoStrip>', () => {
     const html = renderStrip({ kind: 'in-progress', incidentId: 'inc-demo' });
     expect(html).toContain('Guided demo in progress');
     expect(html).toMatch(/href="[^"]*incident=inc-demo[^"]*"[^>]*>Resume the guided demo/);
+  });
+
+  it('offers a viewer no way to start one, since starting writes, and keeps the way back into one in progress', () => {
+    expect(renderStrip({ kind: 'first-run' }, {}, true)).toBe('');
+    expect(renderStrip({ kind: 'in-progress', incidentId: 'inc-demo' }, {}, true)).toContain('Resume the guided demo');
   });
 
   it('shows nothing to a returning user, nor while it is unknown', () => {

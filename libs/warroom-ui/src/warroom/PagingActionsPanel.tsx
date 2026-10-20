@@ -16,15 +16,17 @@ import { draftPagingAction, getPagingLinks, getPagingWriteStatus, type PagingPro
 export interface PagingActionsPanelProps {
   slug: string;
   incident: string;
+  /** A viewer who may not write: drafting a paging action is a write, so the panel does not exist for them. */
+  readOnly?: boolean;
 }
 
 const linksKey = (slug: string, incident: string) => ['paging-links', slug, incident] as const;
 const statusKey = (slug: string) => ['paging-write-status', slug] as const;
 
-export function PagingActionsPanel({ slug, incident }: PagingActionsPanelProps): React.ReactElement | null {
+export function PagingActionsPanel({ slug, incident, readOnly = false }: PagingActionsPanelProps): React.ReactElement | null {
   const qc = useQueryClient();
-  const { data: links } = useQuery({ queryKey: linksKey(slug, incident), queryFn: () => getPagingLinks(slug, incident) });
-  const { data: status } = useQuery({ queryKey: statusKey(slug), queryFn: () => getPagingWriteStatus(slug) });
+  const { data: links } = useQuery({ queryKey: linksKey(slug, incident), queryFn: () => getPagingLinks(slug, incident), enabled: !readOnly });
+  const { data: status } = useQuery({ queryKey: statusKey(slug), queryFn: () => getPagingWriteStatus(slug), enabled: !readOnly });
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [drafted, setDrafted] = React.useState<string | null>(null);
@@ -40,7 +42,7 @@ export function PagingActionsPanel({ slug, incident }: PagingActionsPanelProps):
   // Nothing linked, or writes not enabled for whatever IS linked: no affordance
   // at all — matching the room's look before this feature shipped for that org
   // (SC-004), and never a create-a-new-incident button (out of scope, M2/M3).
-  if (rows.length === 0) return null;
+  if (readOnly || rows.length === 0) return null;
 
   async function run(provider: PagingProvider, verb: 'acknowledge' | 'resolve' | 'close', externalId: string) {
     const key = `${provider}:${verb}`;

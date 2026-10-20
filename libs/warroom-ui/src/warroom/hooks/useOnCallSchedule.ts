@@ -16,7 +16,16 @@ export interface UseOnCallSchedule {
   isLoading: boolean;
 }
 
-export function useOnCallSchedule(slug: string, incident: string): UseOnCallSchedule {
+export interface UseOnCallScheduleOptions {
+  /**
+   * A viewer who may not write (landfalls-ai/landfall#2408). The live resolve below is a POST the server
+   * refuses for them, so it is not sent; the schedule is still read, from what the timeline already holds.
+   * Flipping to false (the role finished loading and it is a member) sends it then.
+   */
+  readOnly?: boolean;
+}
+
+export function useOnCallSchedule(slug: string, incident: string, { readOnly = false }: UseOnCallScheduleOptions = {}): UseOnCallSchedule {
   const qc = useQueryClient();
   const key = onCallScheduleKey(slug, incident);
 
@@ -31,11 +40,12 @@ export function useOnCallSchedule(slug: string, incident: string): UseOnCallSche
   });
 
   useEffect(() => {
+    if (readOnly) return;
     // Best-effort — a resolve failure still leaves the GET read (above) able to
     // show whatever the timeline already has, or an honest empty state.
     resolveM.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, incident]);
+  }, [slug, incident, readOnly]);
 
   return { view: data, isLoading };
 }

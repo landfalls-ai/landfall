@@ -31,6 +31,7 @@ import {
 } from './PostmortemPage';
 import { friendlyTime } from '../lib/friendlyTime';
 import { configureOrgUi, orgHost } from '../host';
+import { READ_ONLY_HINT } from '@landfall/warroom-ui';
 
 const FINDING = {
   seq: 10,
@@ -647,5 +648,61 @@ describe('<PostmortemPage> grouped layout (specs/20261018-ui-overhaul T077)', ()
       expect(line.replace(/^[^=]*=\s*['"]/, '').split(/\s+/).length).toBeLessThanOrEqual(40);
     }
     expect(visibleText(html)).not.toContain('Shared to room');
+  });
+});
+
+// landfalls-ai/landfall#2408: the server refuses a viewer's save and export, so the two buttons in the
+// page's action row stay in view, disabled, with the reason.
+describe('<PostmortemPage> save and share for a viewer', () => {
+  const FIXTURE = resolve(__dirname, '../../../scribe/test/fixtures/one-name-record.json');
+  const record = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Postmortem;
+  const baseHost = orgHost();
+
+  // The shared test host renders only a document's children; this one also renders its actions,
+  // which is where Save draft and Share to room live.
+  beforeAll(() => {
+    configureOrgUi({
+      ...baseHost,
+      docFrame: ({ doc }) => (
+        <div data-testid="doc-frame">
+          <div data-testid="doc-actions">{doc.actions}</div>
+          {doc.children}
+        </div>
+      ),
+    });
+  });
+  afterAll(() => configureOrgUi(baseHost));
+
+  function renderAs(role: string): string {
+    const qc = new QueryClient();
+    qc.setQueryData(['postmortem', 'acme', 'inc-1'], record);
+    qc.setQueryData(['my-organizations'], [{ slug: 'acme', name: 'Acme', role }]);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <PostmortemPage slug="acme" incident="inc-1" />
+      </QueryClientProvider>,
+    );
+  }
+  const buttonWith = (html: string, text: string): string =>
+    (html.match(/<button[^>]*>(?:(?!<\/button>).)*/g) ?? []).find((b) => b.includes(text)) ?? '';
+
+  it('disables Save draft and Share to room for a viewer, with the reason, and keeps the record readable', () => {
+    const html = renderAs('viewer');
+    const save = buttonWith(html, 'Save draft');
+    const share = buttonWith(html, 'Share to room');
+    expect(save).toContain('disabled=""');
+    expect(save).toContain(`title="${READ_ONLY_HINT}"`);
+    expect(share).toContain('disabled=""');
+    expect(share).toContain(`title="${READ_ONLY_HINT}"`);
+    expect(visibleText(html)).toContain('dana marked the incident resolved: pool size restored');
+  });
+
+  it('leaves both enabled for a responder, so the viewer case means something', () => {
+    const html = renderAs('responder');
+    for (const label of ['Save draft', 'Share to room']) {
+      expect(buttonWith(html, label)).toContain('<button');
+      expect(buttonWith(html, label)).not.toContain('disabled');
+    }
+    expect(html).not.toContain(READ_ONLY_HINT);
   });
 });

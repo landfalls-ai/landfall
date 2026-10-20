@@ -1,6 +1,7 @@
 // 2026-09-28 (room copy and declare): the header's severity chip is also the
 // control that sets it. Rendered to a static string (no jsdom in this repo).
 import { renderToStaticMarkup } from 'react-dom/server';
+import { READ_ONLY_HINT } from '../lib/readOnly';
 import { SeverityControl } from './SeverityControl';
 
 const noop = (): void => undefined;
@@ -107,5 +108,35 @@ describe('<SeverityControl layout="list">', () => {
     expect(err).toContain('changed by someone else, refreshed');
     expect(renderToStaticMarkup(<SeverityControl layout="list" severity="sev2" pending onSetSeverity={noop} />)).toContain('Saving…');
     expect(renderToStaticMarkup(<SeverityControl layout="list" severity="sev2" archived onSetSeverity={noop} />)).toBe('');
+  });
+});
+
+// landfalls-ai/landfall#2408: a viewer reads the severity and cannot change it. The levels stay in
+// view, disabled, and a hover says why.
+describe('<SeverityControl> read-only', () => {
+  const buttons = (html: string): string[] => html.match(/<button[^>]*>/g) ?? [];
+
+  it('list layout: all four levels stay in view, disabled, each with the reason', () => {
+    const html = renderToStaticMarkup(<SeverityControl layout="list" severity="sev2" onSetSeverity={noop} readOnly />);
+    expect(buttons(html)).toHaveLength(4);
+    for (const b of buttons(html)) {
+      expect(b).toContain('disabled=""');
+      expect(b).toContain(`title="${READ_ONLY_HINT}"`);
+    }
+  });
+
+  it('chip layout: the chip still reads the severity, disabled, with the reason', () => {
+    const html = renderToStaticMarkup(<SeverityControl severity="sev1" onSetSeverity={noop} readOnly />);
+    expect(html).toContain('>SEV1<');
+    const [chip] = buttons(html);
+    expect(chip).toContain('disabled=""');
+    expect(chip).toContain(`title="${READ_ONLY_HINT}"`);
+  });
+
+  it('a member who may write gets enabled levels, so the assertions above mean something', () => {
+    const html = renderToStaticMarkup(<SeverityControl layout="list" severity="sev2" onSetSeverity={noop} />);
+    const enabled = buttons(html).filter((b) => !b.includes('disabled'));
+    expect(enabled).toHaveLength(3);
+    expect(html).not.toContain(READ_ONLY_HINT);
   });
 });

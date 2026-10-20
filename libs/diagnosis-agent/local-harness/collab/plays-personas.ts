@@ -17,16 +17,18 @@
 // changed it. Do not run two harnesses against one organization at the same time: a run
 // with a persona roster takes `.runs/collab/.lock-<org>` and a second one is refused.)
 //
-// WHAT THE PRODUCT DOES, read from source 2026-10-19 (the assertions follow this,
-// not the plan's wishes; `.specify/local-investigation-harness/REPEAT-INCIDENTS-PLAN.md` section 8):
+// WHAT THE PRODUCT DOES, read from source 2026-10-19 and updated 2026-10-20 (the assertions
+// follow this, not the plan's wishes; `.specify/local-investigation-harness/REPEAT-INCIDENTS-PLAN.md`
+// section 8):
 //
 //  - Authorization is OpenFGA `organization#admin` (owner, admin) versus
-//    `organization#member` (everyone else). There is no per-role gate on the
-//    incident routes: a VIEWER holds `member`, so chat, share-link mint and
-//    `status.changed` are open to a viewer today. Only the direct admit route
-//    asks for `admin`. `viewer-writes-refused` therefore FAILS today, on purpose,
-//    with each write and its status; `--skip=viewer-writes` keeps a loop green
-//    until the product gates viewers. The failing check is the finding.
+//    `organization#member` (everyone else). A VIEWER holds `member`, and a viewer
+//    is read-only since 2026-10-20 (landfalls-ai/landfall#2408): chat, share-link
+//    mint, `status.changed` and the direct admit each answer 403 to a viewer, while
+//    the reads still work. Only the direct admit route asks for `admin`.
+//    `viewer-writes-refused` therefore PASSES, with each write refused and its status
+//    recorded. A red check there is a regression in the product, not a known gap, so
+//    do not skip it.
 //  - Direct admit, `POST .../claims/:seq/admit {reason}`: a non-admin is refused
 //    403 by `PoliciesGuard`; with the org switch off (`adminAdmitEnabled=false`,
 //    `PATCH /o/:slug/governance-settings`, owner/admin only) an admin gets 409

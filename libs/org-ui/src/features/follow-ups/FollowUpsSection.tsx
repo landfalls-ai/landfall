@@ -15,7 +15,7 @@
 // string-rendered tests; `FollowUpsSection` wires it to the api.
 import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, InfoTip } from '@landfall/warroom-ui';
+import { Button, InfoTip, READ_ONLY_HINT } from '@landfall/warroom-ui';
 import {
   createFollowUp,
   dismissCandidate,
@@ -30,6 +30,7 @@ import {
   type OrgMember,
   type PushBlockedReason,
 } from '../../api';
+import { useMyRole } from '../../hooks/useMyRole';
 import { SkeletonLines } from '../org/apiErrors';
 import './follow-ups.css';
 
@@ -94,6 +95,13 @@ export interface FollowUpsViewProps extends FollowUpHandlers {
   /** A failure line for the section (add, accept, dismiss). */
   notice?: string;
   busy?: boolean;
+  /**
+   * A viewer (landfalls-ai/landfall#2408): the server refuses every follow-up write for them. The list and the
+   * suggestions read the same. Status, owner and Create in Jira stay in view, disabled with the reason (the way
+   * the Jira button already shows an unavailable action); Edit, Drop, Accept, Dismiss and the add form are
+   * not drawn, and one line says why.
+   */
+  readOnly?: boolean;
 }
 
 function JiraStatus({ followUp }: { followUp: FollowUpView }): React.ReactElement | null {
@@ -129,12 +137,14 @@ function JiraButton({
   pushing,
   error,
   onPush,
+  readOnly = false,
 }: {
   followUp: FollowUpView;
   data: FollowUpsList;
   pushing: boolean;
   error?: string;
   onPush: (id: string) => void;
+  readOnly?: boolean;
 }): React.ReactElement | null {
   if (followUp.link || followUp.status === 'dropped') return null;
   const blocked = !data.pushAllowed;
@@ -144,8 +154,8 @@ function JiraButton({
       <Button
         small
         variant="outline"
-        disabled={blocked} busy={pushing}
-        title={blocked ? reason : undefined}
+        disabled={readOnly || blocked} busy={pushing}
+        title={readOnly ? READ_ONLY_HINT : blocked ? reason : undefined}
         onClick={() => onPush(followUp.followUpId)}
       >
         {pushing ? 'Creating in Jira…' : 'Create in Jira'}
@@ -169,6 +179,7 @@ function FollowUpRow({
   pushing,
   error,
   handlers,
+  readOnly = false,
 }: {
   followUp: FollowUpView;
   data: FollowUpsList;
@@ -176,6 +187,7 @@ function FollowUpRow({
   pushing: boolean;
   error?: string;
   handlers: FollowUpHandlers;
+  readOnly?: boolean;
 }): React.ReactElement {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(followUp.description);
@@ -227,13 +239,15 @@ function FollowUpRow({
           {followUp.source.kind !== 'manual' && <span>from a {followUp.source.kind === 'improvement' ? 'suggested improvement' : 'suggested fix'}</span>}
         </div>
         <JiraStatus followUp={followUp} />
-        <JiraButton followUp={followUp} data={data} pushing={pushing} error={error} onPush={handlers.onPush} />
+        <JiraButton followUp={followUp} data={data} pushing={pushing} error={error} onPush={handlers.onPush} readOnly={readOnly} />
       </div>
       <div className="fu-controls">
         <label className="fu-field">
           <span>Status</span>
           <select
             value={followUp.status}
+            disabled={readOnly}
+            title={readOnly ? READ_ONLY_HINT : undefined}
             onChange={(e) => handlers.onStatus(followUp.followUpId, e.target.value as FollowUpStatus)}
           >
             {STATUS_ORDER.map((s) => (
@@ -247,6 +261,8 @@ function FollowUpRow({
           <span>Owner</span>
           <select
             value={ownerKnown ? followUp.ownerUserId : ''}
+            disabled={readOnly}
+            title={readOnly ? READ_ONLY_HINT : undefined}
             onChange={(e) => e.target.value && handlers.onOwner(followUp.followUpId, e.target.value)}
           >
             <option value="" disabled>
@@ -259,7 +275,7 @@ function FollowUpRow({
             ))}
           </select>
         </label>
-        {!editing && (
+        {!editing && !readOnly && (
           <div className="fu-actions">
             <Button small variant="ghost" onClick={() => setEditing(true)}>
               Edit
@@ -280,10 +296,12 @@ function Candidates({
   candidates,
   handlers,
   busy,
+  readOnly = false,
 }: {
   candidates: readonly FollowUpCandidate[];
   handlers: FollowUpHandlers;
   busy?: boolean;
+  readOnly?: boolean;
 }): React.ReactElement | null {
   if (candidates.length === 0) return null;
   return (
@@ -293,14 +311,16 @@ function Candidates({
         {candidates.map((c) => (
           <li key={c.candidateKey} className="fu-row fu-row--candidate" data-testid="followup-candidate">
             <p className="fu-text">{c.text}</p>
-            <div className="fu-actions">
-              <Button small variant="primary" busy={busy} onClick={() => handlers.onAccept(c)}>
-                Accept
-              </Button>
-              <Button small variant="ghost" disabled={busy} onClick={() => handlers.onDismiss(c)}>
-                Dismiss
-              </Button>
-            </div>
+            {!readOnly && (
+              <div className="fu-actions">
+                <Button small variant="primary" busy={busy} onClick={() => handlers.onAccept(c)}>
+                  Accept
+                </Button>
+                <Button small variant="ghost" disabled={busy} onClick={() => handlers.onDismiss(c)}>
+                  Dismiss
+                </Button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -352,7 +372,7 @@ function AddForm({ members, onAdd, busy }: { members: readonly OrgMember[]; onAd
 }
 
 export function FollowUpsView(props: FollowUpsViewProps): React.ReactElement {
-  const { data, members, pushing, errors, notice, busy } = props;
+  const { data, members, pushing, errors, notice, busy, readOnly = false } = props;
   return (
     <div className="fu-section" data-testid="followups-section">
       <div className="doc-section-title fu-title">
@@ -377,12 +397,19 @@ export function FollowUpsView(props: FollowUpsViewProps): React.ReactElement {
               pushing={pushing?.has(f.followUpId) ?? false}
               error={errors?.[f.followUpId]}
               handlers={props}
+              readOnly={readOnly}
             />
           ))}
         </ul>
       )}
-      <Candidates candidates={data.candidates} handlers={props} busy={busy} />
-      <AddForm members={members} onAdd={props.onAdd} busy={busy} />
+      <Candidates candidates={data.candidates} handlers={props} busy={busy} readOnly={readOnly} />
+      {readOnly ? (
+        <p className="fu-hint" data-testid="followups-read-only">
+          {READ_ONLY_HINT}
+        </p>
+      ) : (
+        <AddForm members={members} onAdd={props.onAdd} busy={busy} />
+      )}
     </div>
   );
 }
@@ -393,6 +420,8 @@ const PUSH_POLL_WINDOW_MS = 60_000;
 /** Loads the incident's follow-ups and draws {@link FollowUpsView}. */
 export function FollowUpsSection({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
   const qc = useQueryClient();
+  // A viewer reads the follow-ups and changes none of them (landfalls-ai/landfall#2408).
+  const { isReadOnly: readOnly } = useMyRole(slug);
   const key = ['follow-ups', slug, incident] as const;
   const [pushing, setPushing] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -476,6 +505,7 @@ export function FollowUpsSection({ slug, incident }: { slug: string; incident: s
       errors={errors}
       notice={notice}
       busy={create.isPending || update.isPending || dismiss.isPending}
+      readOnly={readOnly}
       onStatus={(id, status) => update.mutate({ id, patch: { status } })}
       onOwner={(id, ownerUserId) => update.mutate({ id, patch: { ownerUserId } })}
       onDescription={(id, description) => update.mutate({ id, patch: { description } })}

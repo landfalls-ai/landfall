@@ -135,7 +135,7 @@ function seedApi(over: { rules?: RoutingRuleView[]; source?: api.OnCallSourceVie
 describe('OnCallTab', () => {
   it('an admin gets three tabs, the source as a chip, no lead line, and one New schedule', async () => {
     seedApi();
-    mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true });
+    mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true, isViewer: false, isReadOnly: false });
     mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
     const c = mounted.container;
     expect(byRole(c, 'tab').map((t) => t.textContent)).toEqual(['Schedules', 'Escalation', 'Routing']);
@@ -154,7 +154,7 @@ describe('OnCallTab', () => {
 
   it('opens on the tab named in the URL, and choosing a tab writes it back', async () => {
     seedApi();
-    mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true });
+    mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true, isViewer: false, isReadOnly: false });
     orgHost().writeQuery({ oncall: 'routing' });
     mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
     const c = mounted.container;
@@ -176,7 +176,7 @@ describe('OnCallTab', () => {
 
   it('shows the auto-paging approval as a status row atop Routing', async () => {
     seedApi();
-    mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true });
+    mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true, isViewer: false, isReadOnly: false });
     orgHost().writeQuery({ oncall: 'routing' });
     mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
     const row = byTestId(mounted.container, 'oc-autopage-approval');
@@ -186,7 +186,7 @@ describe('OnCallTab', () => {
 
   it('a member has Schedules and a read-only Routing, no Escalation, and a plain source label', async () => {
     seedApi();
-    mocked(useMyRole).mockReturnValue({ role: 'responder', isAdmin: false, isLoading: false, ready: true });
+    mocked(useMyRole).mockReturnValue({ role: 'responder', isAdmin: false, isLoading: false, ready: true, isViewer: false, isReadOnly: false });
     mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
     const c = mounted.container;
     expect(byRole(c, 'tab').map((t) => t.textContent)).toEqual(['Schedules', 'Routing']);
@@ -202,7 +202,7 @@ describe('OnCallTab', () => {
 
   it('a member of an organization with no rules has no tab bar at all', async () => {
     seedApi({ rules: [] });
-    mocked(useMyRole).mockReturnValue({ role: 'responder', isAdmin: false, isLoading: false, ready: true });
+    mocked(useMyRole).mockReturnValue({ role: 'responder', isAdmin: false, isLoading: false, ready: true, isViewer: false, isReadOnly: false });
     mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
     expect(byRole(mounted.container, 'tablist')).toHaveLength(0);
     expect(byTestId(mounted.container, 'oc-source-chip')).not.toBeNull();
@@ -210,7 +210,7 @@ describe('OnCallTab', () => {
 
   it('keeps the page inside the text budget on every tab: no paragraph over 20 words', async () => {
     seedApi();
-    mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true });
+    mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true, isViewer: false, isReadOnly: false });
     for (const tab of [undefined, 'escalation', 'routing']) {
       orgHost().writeQuery({ oncall: tab });
       mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
@@ -245,7 +245,7 @@ const drawerTitle = (c: HostNode): string | null => drawer(c)?.getAttribute('dat
 const detailTitle = (c: HostNode): string => c.find((n) => n.nodeType === 1 && n.tagName === 'H2' && n.getAttribute('class') === 'sh-title' && n.textContent.startsWith('Platform') && !n.textContent.includes('Schedules'))?.textContent ?? '';
 const buttonsByText = (c: HostNode, text: string): HostNode[] => byTag(c, 'button').filter((b) => b.textContent.trim() === text);
 const admin = (): void => {
-  mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true });
+  mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true, isViewer: false, isReadOnly: false });
 };
 
 describe('Edit schedule', () => {

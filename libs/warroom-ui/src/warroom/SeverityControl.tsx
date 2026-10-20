@@ -16,6 +16,7 @@ import {
   severityChipTitle,
   severityLabel,
 } from '../lib/severity';
+import { READ_ONLY_HINT } from '../lib/readOnly';
 
 export interface SeverityControlProps {
   /** The severity of record, or null. */
@@ -32,6 +33,8 @@ export interface SeverityControlProps {
   proposedSource?: string | null;
   /** An archived room shows the chip, with no way to change it. */
   archived?: boolean;
+  /** A viewer who may not write: the levels stay in view, disabled, and say why. */
+  readOnly?: boolean;
   pending?: boolean;
   /** Already a human sentence (409 → "changed by someone else, refreshed"). */
   error?: string | null;
@@ -50,6 +53,7 @@ export function SeverityControl({
   proposedBasis = null,
   proposedSource = null,
   archived = false,
+  readOnly = false,
   pending = false,
   error,
   onSetSeverity,
@@ -87,9 +91,15 @@ export function SeverityControl({
               key={level}
               type="button"
               className="wr-pick"
-              disabled={pending || current}
+              disabled={readOnly || pending || current}
               aria-current={current || undefined}
-              title={suggested ? severityChipTitle({ value: level, proposed: true }, proposedBasis, proposedSource) : undefined}
+              title={
+                readOnly
+                  ? READ_ONLY_HINT
+                  : suggested
+                    ? severityChipTitle({ value: level, proposed: true }, proposedBasis, proposedSource)
+                    : undefined
+              }
               onClick={() => onSetSeverity(level)}
             >
               <b>{severityLabel(level)}</b> {SEVERITY_HINT[level]}
@@ -123,9 +133,11 @@ export function SeverityControl({
     );
   }
 
-  const title = chip
-    ? `${severityChipTitle(chip, proposedBasis, proposedSource)} Click to ${chip.proposed ? 'accept or pick' : 'change'} the severity.`
-    : 'No severity yet. Click to set one.';
+  const title = readOnly
+    ? READ_ONLY_HINT
+    : chip
+      ? `${severityChipTitle(chip, proposedBasis, proposedSource)} Click to ${chip.proposed ? 'accept or pick' : 'change'} the severity.`
+      : 'No severity yet. Click to set one.';
 
   return (
     <span className="wr-severity" ref={rootRef} data-ds-layer={open ? '' : undefined}>
@@ -134,7 +146,7 @@ export function SeverityControl({
         className={classes.join(' ')}
         data-testid="severity-chip"
         data-proposed={chip?.proposed ? 'true' : undefined}
-        disabled={pending}
+        disabled={readOnly || pending}
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}

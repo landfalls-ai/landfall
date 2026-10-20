@@ -115,6 +115,14 @@ export interface LearningValidationContext {
   /** Display names of everyone who took part. A lesson names systems and
    * conditions, never a person (FR-009). */
   participantNames: readonly string[];
+  /**
+   * The statement text of every claim that is NOT in the room's main context
+   * (staged and never admitted, withdrawn or quarantined), supplied by the
+   * host. Nothing the model writes, and no row the host shows it, may repeat
+   * one of these (see `withheldMatcher`). Optional: a caller with no such
+   * claims leaves it out.
+   */
+  withheldStatements?: readonly string[];
 }
 
 // ── What validation returns ────────────────────────────────────────────────
@@ -271,6 +279,40 @@ export function namesAParticipant(text: string, participantNames: readonly strin
   return false;
 }
 
+/** A withheld statement shorter than this (folded) is matched only when a
+ * whole text equals it. A short phrase ("cache is down") appears inside honest
+ * sentences all the time, and a substring rule on it would drop lessons that
+ * never saw the staged claim. */
+export const WITHHELD_MIN_SUBSTRING_CHARS = 24;
+
+/**
+ * Whether a text repeats something the room never admitted (FR-002 of the
+ * learning cycle: the pass reads admitted findings only).
+ *
+ * `withheld` is the statement text of every claim outside the main context;
+ * `admitted` is the statement text of every claim inside it. Comparison is
+ * case-folded and whitespace-folded. A withheld statement of at least
+ * `WITHHELD_MIN_SUBSTRING_CHARS` folded characters matches when the text
+ * contains it; a shorter one matches only when the whole text equals it. A
+ * withheld statement that an admitted statement contains is not withheld at
+ * all: the same words stand in the main context, so repeating them leaks
+ * nothing.
+ *
+ * Used twice with the same rule: the host drops timeline rows and
+ * remediations before the model sees them, and `validateLearningDraft` drops
+ * model-written items that still carry the words.
+ */
+export function withheldMatcher(withheld: readonly string[], admitted: readonly string[] = []): (text: string) => boolean {
+  const admittedFolded = admitted.map(fold).filter(Boolean);
+  const needles = [...new Set(withheld.map(fold).filter(Boolean))].filter((needle) => !admittedFolded.some((a) => a.includes(needle)));
+  if (needles.length === 0) return () => false;
+  return (text) => {
+    const folded = fold(text);
+    if (!folded) return false;
+    return needles.some((needle) => (needle.length >= WITHHELD_MIN_SUBSTRING_CHARS ? folded.includes(needle) : folded === needle));
+  };
+}
+
 /**
  * An entity kind (or a model's own word for one) onto the architecture map's
  * four element types. The map's vocabulary is closed, the entity vocabulary
@@ -324,6 +366,9 @@ function subjectTypeOfElement(type: string): MemorySubjectType {
  * - A new resource is named by its own key, never by a title the model wrote.
  * - A `relatesTo.ref` the host did not offer is stripped.
  * - Text that names a participant is dropped.
+ * - Text, or a quote, that repeats a claim the room never admitted
+ *   (`ctx.withheldStatements`) is dropped. The host already keeps such words
+ *   out of what the model is shown; this is the check that does not rely on it.
  *
  * Tolerant of shape: `draft` is `unknown`, and a malformed item costs only
  * itself.
@@ -342,6 +387,10 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
     ...list(obj(d['architecture'])['elements']).map((e) => str(obj(e)['key'])),
   ].filter(Boolean);
   const named = (text: string): boolean => namesAParticipant(text, ctx.participantNames, reserved);
+  // Words of a claim that is not in the main context. An admitted statement
+  // that contains the same words keeps them usable (`withheldMatcher`).
+  const repeatsWithheld = withheldMatcher(ctx.withheldStatements ?? [], ctx.claims.map((c) => c.statement));
+  const leaks = (...texts: ReadonlyArray<string | undefined>): boolean => texts.some((t) => !!t && repeatsWithheld(t));
   let dropped = 0;
 
   const claimEvidence = (v: unknown): EvidenceQuote[] =>
@@ -366,11 +415,12 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
       if (out.length >= cap) break;
       const item = obj(raw);
       const text = str(item['text']);
-      if (!text || named(text)) {
+      const evidence = shownEvidence(item['evidenceSeqs']);
+      if (!text || named(text) || leaks(text, ...evidence.map((e) => e.quote))) {
         dropped += 1;
         continue;
       }
-      out.push({ text: clip(text, LEARNING_CAPS.statementChars), evidence: shownEvidence(item['evidenceSeqs']) });
+      out.push({ text: clip(text, LEARNING_CAPS.statementChars), evidence });
     }
     return out;
   };
@@ -392,7 +442,13 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
     const reasoning = str(item['reasoning']);
     const evidence = claimEvidence(item['evidenceSeqs']);
     // The key is text the model wrote too: a participant's name is not a resource.
-    if (!rawKey || evidence.length === 0 || namesAParticipant(rawKey, ctx.participantNames, ctx.knownElements.flatMap((e) => [e.key, e.title])) || named(reasoning)) {
+    if (
+      !rawKey ||
+      evidence.length === 0 ||
+      namesAParticipant(rawKey, ctx.participantNames, ctx.knownElements.flatMap((e) => [e.key, e.title])) ||
+      named(reasoning) ||
+      leaks(rawKey, reasoning, ...evidence.map((e) => e.quote))
+    ) {
       dropped += 1;
       continue;
     }
@@ -427,7 +483,22 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
     const statement = str(item['statement']);
     const reasoning = str(item['reasoning']);
     const evidence = claimEvidence(item['evidenceSeqs']);
-    if (!MEMORY_LENSES.includes(lens) || !title || !statement || evidence.length === 0 || named(title) || named(statement) || named(reasoning)) {
+    // The related belief counts only when it is real: a reason attached to a
+    // ref the host never offered is stripped below, so it is never stored.
+    const rel = obj(item['relatesTo']);
+    const belief = beliefByRef.get(str(rel['ref']));
+    const relation = str(rel['relation']) as MemoryRelation;
+    const related = belief && MEMORY_RELATIONS.includes(relation) ? { belief, relation, reason: str(rel['reason']) } : null;
+    if (
+      !MEMORY_LENSES.includes(lens) ||
+      !title ||
+      !statement ||
+      evidence.length === 0 ||
+      named(title) ||
+      named(statement) ||
+      named(reasoning) ||
+      leaks(title, statement, reasoning, related?.reason, ...evidence.map((e) => e.quote))
+    ) {
       dropped += 1;
       return;
     }
@@ -449,16 +520,12 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
       reasoning: clip(reasoning, LEARNING_CAPS.reasoningChars),
       evidence,
     };
-    const rel = obj(item['relatesTo']);
-    const belief = beliefByRef.get(str(rel['ref']));
-    const relation = str(rel['relation']) as MemoryRelation;
-    if (belief && MEMORY_RELATIONS.includes(relation)) {
-      const reason = str(rel['reason']);
+    if (related) {
       lesson.relatesTo = {
-        entryId: belief.entryId,
-        title: belief.title,
-        relation,
-        reason: named(reason) ? '' : clip(reason, LEARNING_CAPS.reasoningChars),
+        entryId: related.belief.entryId,
+        title: related.belief.title,
+        relation: related.relation,
+        reason: named(related.reason) ? '' : clip(related.reason, LEARNING_CAPS.reasoningChars),
       };
     }
     lessonIndexMap.set(draftIndex, lessons.length);
@@ -484,7 +551,7 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
     const to = endpoint(item['to']);
     const reasoning = str(item['reasoning']);
     const evidence = claimEvidence(item['evidenceSeqs']);
-    if (!from || !to || normalizeSubjectKey(from) === normalizeSubjectKey(to) || evidence.length === 0 || named(reasoning)) {
+    if (!from || !to || normalizeSubjectKey(from) === normalizeSubjectKey(to) || evidence.length === 0 || named(reasoning) || leaks(reasoning, ...evidence.map((e) => e.quote))) {
       dropped += 1;
       continue;
     }
@@ -501,7 +568,7 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
     const priority = str(item['priority']) as ImprovementPriority;
     const title = str(item['title']);
     const endState = str(item['endState']);
-    if (!IMPROVEMENT_KINDS.includes(kind) || !IMPROVEMENT_PRIORITIES.includes(priority) || !title || named(title) || named(endState)) {
+    if (!IMPROVEMENT_KINDS.includes(kind) || !IMPROVEMENT_PRIORITIES.includes(priority) || !title || named(title) || named(endState) || leaks(title, endState)) {
       dropped += 1;
       continue;
     }

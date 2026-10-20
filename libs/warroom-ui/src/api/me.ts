@@ -5,7 +5,8 @@
 // viewer's role is: `MeProfile` carries no role, and `WarRoomPage` passes
 // none. The one place the web already learns it is `GET /me/organizations`
 // (`apps/web/src/api/me.ts`, the org switcher), whose `role` is
-// `membership.role.key` — `owner | admin | member | billing_admin`. This is
+// `membership.role.key`, one of `owner | admin | billing_admin | responder | viewer`
+// (the seeded keys in `libs/persistence/src/seed/default-roles.ts`). This is
 // that call, re-declared here because `@landfall/warroom-ui` is browser-only
 // by construction and imports nothing from `apps/web` (`./governance`'s
 // header records the same rule for the projection types).

@@ -20,6 +20,7 @@ import {
   SessionAuthGuard,
   type SessionRequest,
 } from '../onboarding/session-auth.guard';
+import { ReadOnlyRoleGuard } from '../organizations/read-only-role.guard';
 import {
   IngestTokenGuard,
   type TriggerIngestRequest,
@@ -64,10 +65,12 @@ export class TriggerIngestController {
  * Guards run in order like the other admin routes: {@link SessionAuthGuard}
  * verifies the native session JWT, then {@link PoliciesGuard} evaluates the
  * per-method {@link RequirePermission} against OpenFGA (tenant resolved from the
- * `:slug` param).
+ * `:slug` param). {@link ReadOnlyRoleGuard} follows them because the manual
+ * trigger opens an incident, which a viewer may not (issue #2408); it does
+ * nothing on the admin routes, which a viewer never reaches.
  */
 @Controller('o/:slug/triggers')
-@UseGuards(SessionAuthGuard, PoliciesGuard)
+@UseGuards(SessionAuthGuard, PoliciesGuard, ReadOnlyRoleGuard)
 export class TriggersController {
   constructor(private readonly triggers: TriggersService) {}
 

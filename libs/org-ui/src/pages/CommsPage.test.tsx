@@ -19,6 +19,7 @@ import {
   type CommsComposerProps,
 } from './CommsPage';
 import { StatusPage } from './StatusPage';
+import { READ_ONLY_HINT } from '@landfall/warroom-ui';
 import type { OutboundMessage } from '../api';
 
 const UUID = '3f2a9c1e-7b4d-4e8a-9f10-2c6d8e4b1a77';
@@ -341,5 +342,41 @@ describe('<CommsPage> two views', () => {
     expect(html).toContain('1 update approved');
     expect(html).not.toContain('Live investigation');
     expect(html).not.toContain('On-call responders');
+  });
+});
+
+// landfalls-ai/landfall#2408: the server refuses a viewer's draft, approve and send, so the one button that
+// does all three is disabled with the reason. The draft and the ledger still read.
+describe('<CommsPage> for a viewer', () => {
+  function pageAs(role: string): string {
+    const qc = new QueryClient();
+    qc.setQueryData(['comms-draft', 'acme', 'inc-1'], { text: BODY, delivery: { channel: '#incidents', connected: true } });
+    qc.setQueryData(['comms-messages', 'acme', 'inc-1'], []);
+    qc.setQueryData(['my-organizations'], [{ slug: 'acme', name: 'Acme', role }]);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <CommsPage slug="acme" incident="inc-1" initialView="draft" />
+      </QueryClientProvider>,
+    );
+  }
+  const approve = (html: string): string => (html.match(/<button[^>]*>(?:(?!<\/button>).)*Approve and send/g) ?? [])[0] ?? '';
+
+  it('disables Approve and send with the reason, shows the draft read-only, and does not promise delivery', () => {
+    const html = pageAs('viewer');
+    expect(approve(html)).toContain('disabled=""');
+    expect(approve(html)).toContain(`title="${READ_ONLY_HINT}"`);
+    expect(html).toMatch(/<textarea[^>]*readonly=""/);
+    expect(html).toContain('[SEV-2] CloudFront 5xx');
+    expect(html).toContain(READ_ONLY_HINT);
+    expect(html).not.toContain('Goes to #incidents once you approve it.');
+  });
+
+  it('a responder gets an enabled button and the delivery line, so the viewer case means something', () => {
+    const html = pageAs('responder');
+    expect(approve(html)).toContain('<button');
+    expect(approve(html)).not.toContain('disabled');
+    expect(html).toContain('Goes to #incidents once you approve it.');
+    expect(html).not.toContain(READ_ONLY_HINT);
+    expect(html).not.toMatch(/<textarea[^>]*readonly=""/);
   });
 });
