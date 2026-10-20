@@ -142,14 +142,72 @@ input.am-find {
   flex-wrap: wrap;
 }
 
+/* ---- the graph: fills the window below it (ArchitectureGraphView measures the height), zoom in its corner ---- */
+.am-graph-stage {
+  position: relative;
+  min-width: 0;
+}
+.am-graph .am-graph-scroll {
+  display: flex;
+  overflow: auto;
+  border-radius: 14px;
+  /* A faint dot grid that scrolls with the drawing: the graph reads as a canvas, not a form. */
+  background-image: radial-gradient(var(--hair) 1px, transparent 1px);
+  background-size: 18px 18px;
+  background-attachment: local;
+}
+/* Auto margins centre the drawing while it fits and fall to zero once it overflows, so nothing is cut off at the start. */
+.am-graph-scroll > .sb-arch {
+  flex: none;
+  margin: auto;
+}
+.am-zoom {
+  position: absolute;
+  top: var(--sp-2);
+  right: var(--sp-2);
+  display: inline-flex;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--sf);
+  overflow: hidden;
+}
+.am-zoom-btn {
+  min-width: 32px;
+  height: 28px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  background: transparent;
+  color: var(--t1);
+  font: inherit;
+  font-size: var(--fs-13);
+  line-height: 1;
+  cursor: pointer;
+}
+.am-zoom-btn + .am-zoom-btn {
+  border-left: 1px solid var(--hair);
+}
+.am-zoom-btn:hover:not(:disabled) {
+  background: var(--sf2);
+}
+.am-zoom-btn:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+.am-zoom-btn:disabled {
+  color: var(--t3);
+  cursor: default;
+}
+
 /* ---- body: the view, and the docked side panel ---- */
 .am-body {
   display: block;
   min-width: 0;
 }
+/* The panel was a fixed 400px, too thin to read a quoted finding in (operator, 2026-10-20). It now takes
+ * about a third of the window: 400px at 1280, about 460px at 1440, 600px from 1875. */
 .am-body--docked {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
+  grid-template-columns: minmax(0, 1fr) clamp(400px, 32vw, 600px);
   gap: var(--sp-4);
   align-items: start;
 }
@@ -164,7 +222,7 @@ input.am-find {
   border: 1px solid var(--hair);
   border-radius: 14px;
   background: var(--sf);
-  padding: var(--sp-4);
+  padding: var(--sp-4) 20px;
   min-width: 0;
 }
 .am-dock-head {
@@ -276,6 +334,18 @@ input.am-find {
 }
 .am-panel .sb-quotes.sb-arch-evidence {
   grid-template-columns: minmax(0, 1fr);
+}
+/* In the panel the sentence of why leads and the quoted finding under it is the evidence: quieter, so a
+ * card reads as one claim and its proof rather than two blocks of the same weight. */
+.am-panel .sb-why-reasoning {
+  font-weight: 500;
+}
+.am-panel .sb-quote {
+  margin-top: var(--sp-2);
+}
+.am-panel .sb-quote blockquote {
+  color: var(--t2);
+  line-height: 1.6;
 }
 
 /* ---- forms in dialogs and in the panel ---- */

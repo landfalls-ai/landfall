@@ -3,8 +3,8 @@
 // layout itself is `grandbo/architectureLayout.ts`, tested there; what is asserted here is what the view does
 // with it: dashed versus solid, what a selection fades, what a filter hides, the empty states.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { NO_FILTERS, type PictureFilters } from '../grandbo/architectureLayout';
-import { ArchitectureGraphView } from './ArchitectureGraphView';
+import { NO_FILTERS, PICTURE, type PictureFilters } from '../grandbo/architectureLayout';
+import { ArchitectureGraphView, FIT, fitScale } from './ArchitectureGraphView';
 import { PICTURE_VIEW } from './architecture.fixtures';
 
 const noop = (): void => undefined;
@@ -99,5 +99,34 @@ describe('<ArchitectureGraphView>', () => {
     expect(text(html)).toContain('Showing 40 of 60, best evidenced first.');
     expect(text(html)).toContain('Show all 60');
     expect(text(graph({ picture: { nodes, edges: [] }, filters: { showAll: true } }))).toContain('Showing all 60.');
+  });
+});
+
+describe('fitScale: the graph fills its box (operator, 2026-10-20)', () => {
+  const drawing = { width: 640, height: 360 };
+
+  it('grows a small graph to fill a large box, up to the cap', () => {
+    expect(fitScale({ width: 1300, height: 900 }, drawing)).toBe(FIT.maxScale);
+    // Room for 1.2x across and 1.5x down: the narrower side decides.
+    expect(fitScale({ width: 640 * 1.2 + 2 * FIT.inset, height: 360 * 1.5 + 2 * FIT.inset }, drawing)).toBeCloseTo(1.2);
+  });
+
+  it('shrinks a large graph to the box, never under the scale where labels stay readable', () => {
+    expect(fitScale({ width: 640 * 0.9 + 2 * FIT.inset, height: 900 }, drawing)).toBeCloseTo(0.9);
+    expect(fitScale({ width: 300, height: 200 }, drawing)).toBe(PICTURE.minScale);
+  });
+
+  it('puts the zoom on top of the fitted scale, within its bounds', () => {
+    expect(fitScale({ width: 1300, height: 900 }, drawing, 1.25)).toBeCloseTo(FIT.maxScale * 1.25);
+    expect(fitScale({ width: 1300, height: 900 }, drawing, 10)).toBeCloseTo(FIT.maxScale * FIT.maxZoom);
+    expect(fitScale({ width: 1300, height: 900 }, drawing, 0.01)).toBeCloseTo(FIT.maxScale * FIT.minZoom);
+  });
+
+  it('offers Zoom out, Fit and Zoom in beside the drawing, with Fit disabled at the fitted size', () => {
+    const html = graph();
+    expect(html).toContain('role="group" aria-label="Zoom"');
+    expect(html).toContain('aria-label="Zoom out"');
+    expect(html).toContain('aria-label="Zoom in"');
+    expect(html).toMatch(/aria-label="Fit the graph to the window" disabled=""/);
   });
 });
