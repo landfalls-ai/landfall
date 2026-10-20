@@ -80,8 +80,8 @@ const EMPTY_ZIP = Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array<number>(18).
 const POSTMORTEM = JSON.parse(readFileSync(path.join(REPO, 'libs', 'scribe', 'test', 'fixtures', 'one-name-record.json'), 'utf8')) as unknown;
 
 const ME = {
-  displayName: 'Jonathan Pick',
-  email: 'jonathan@acme.com',
+  displayName: 'Docs Demo',
+  email: 'docs.demo@example.com',
   kind: 'member',
   sessionOrganization: { slug: SLUG, name: 'Acme' },
 };
@@ -232,7 +232,7 @@ async function stubApi(page: Page): Promise<Stub> {
     if (p.endsWith('/vetting')) return json({ items: [], quarantinedSeqs: [], incidentOpen: false });
     // The room's attention strip reads these lists; an empty object crashes it.
     if (p.endsWith('/vetting/attention')) {
-      return json({ participant: { displayName: 'Jonathan Pick', kind: 'member' }, votesAwaited: [], flaggedOwnContext: [], expiringClaims: [], counts: { votesAwaited: 0, flaggedOwnContext: 0, expiringClaims: 0, total: 0 }, incidentOpen: false });
+      return json({ participant: { displayName: 'Docs Demo', kind: 'member' }, votesAwaited: [], flaggedOwnContext: [], expiringClaims: [], counts: { votesAwaited: 0, flaggedOwnContext: 0, expiringClaims: 0, total: 0 }, incidentOpen: false });
     }
     if (p.endsWith('/vetting/feed')) return json({ feed: [], underReview: [], quarantinedSeqs: [] });
     if (p.includes('/oncall/')) return none();
