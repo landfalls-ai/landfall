@@ -40,6 +40,14 @@ export interface Run {
   startedAt: string;
   endedAt?: string;
   checks: Check[];
+  /** What the harness did to the room once the plays were over. `kept` also
+   * covers a close that was asked for and refused: the room is still open
+   * either way, which is what a repeat run needs to know. Collab runs only. */
+  endedWith?: 'resolved' | 'archived' | 'kept';
+  /** Who was in the run, with the role the members listing reported (not the
+   * one asked for) and how many agents each had. `org` marks a user of a
+   * second organization. Collab runs only. */
+  participants?: Array<{ name: string; role: string; agents: number; org?: string }>;
 }
 
 /** Construct a Check, enforcing FR-018: a `pass` verdict requires `genuineEvidence:
@@ -116,6 +124,29 @@ const CHECK_NAMES: Record<string, string> = {
   'presence-roster': 'the room lists every agent, present, under its own human',
   'search-finds-admitted-finding':
     "another investigator's agent finds the admitted finding by search",
+  // collab/plays-personas.ts — what each role may and may not do to one room
+  'admin-nonowner-admits':
+    "an admin who is not the owner admits a responder's waiting finding with a reason, and the owner's agent hears of it",
+  'admin-admit-audited':
+    "the direct admit is on the org audit log and the admin's reason is on the claim.admitted event",
+  'admin-admit-refused-when-off':
+    "with the \"Admins may admit items directly\" switch off the admin's admit is refused 409, and works again once it is back on",
+  'responder-admit-refused': "a responder's direct admit is refused 403 on both admit routes and the finding stays waiting",
+  'viewer-reads': 'a viewer reads the timeline, the claims and the catch-up brief',
+  'viewer-writes-refused':
+    "a viewer's chat message, share-link mint, admit and status change are all refused",
+  'agent-human-only-refused':
+    "an agent's incident-scoped token is refused 403 when it appends status.changed, context.attached or steer.recorded",
+  'outsider-sees-nothing':
+    "the owner of another organization is refused every read and write on this org's room and sees none of its words",
+  'api-key-reads': "a personal API key reads the room's timeline",
+  'api-key-appends-chat': 'a personal API key appends a chat message that shows on the timeline, and revoking it stops it',
+  'catch-up-names-admitted':
+    'the handoff brief puts the admitted finding under known and never the finding nobody admitted',
+  'second-fire-folds-into-open-room':
+    'firing the same alert again while the room is open folds into it instead of opening a second room',
+  'learning-pass-wrote': 'after resolve the learning pass wrote a review from the admitted findings and none from the staged one',
+  'postmortem-present': 'after resolve the postmortem establishes the admitted findings and not the staged one',
 };
 
 /** Render the ledger format quickstart.md describes — mirrors

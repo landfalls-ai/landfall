@@ -6,15 +6,16 @@ import { corroborate, readTimeline } from '../collab/incident';
 import type { AgentHandle, Investigator } from '../collab/types';
 import type { Injection } from './types';
 
-/** Sign every harness user in again, pinned to the org. The collab fleet's
- * cached sessions are validated at start but a token issued by an earlier run
- * can expire in the middle of this one (observed: a 401 on the finding
- * injection 90 s into an idle run). A run lasts minutes; a fresh token lasts an
- * hour. Users supplied without a password keep their cached token. */
+/** Sign every harness user in again, pinned to the org (a user of a second
+ * organization, `inv.org`, to that one). The collab fleet's cached sessions are
+ * validated at start but a token issued by an earlier run can expire in the
+ * middle of this one (observed: a 401 on the finding injection 90 s into an
+ * idle run). A run lasts minutes; a fresh token lasts an hour. A user with no
+ * password on record keeps their cached token. */
 export async function freshenSessions(investigators: Investigator[], orgSlug: string, log: (l: string) => void): Promise<void> {
   for (const inv of investigators) {
     if (!inv.password) continue;
-    const res = await api('/auth/login', { method: 'POST', body: { email: inv.email, password: inv.password, orgSlug } });
+    const res = await api('/auth/login', { method: 'POST', body: { email: inv.email, password: inv.password, orgSlug: inv.org ?? orgSlug } });
     if (!res.ok) {
       log(`session: fresh sign-in for ${inv.name} failed (${res.status}); keeping the cached token`);
       continue;

@@ -16,11 +16,16 @@
 // sped up, plus a report of what each person did and saw, and every widget the
 // room's canvas got, by author.
 //
-//   --story=aws-trio|cache-pair|edge-live|edge-console|edge-widgets|full-demo  the incident to play (default aws-trio)
+//   --story=aws-trio|cache-pair|edge-live|edge-console|edge-widgets|full-demo|terminal-probe|desktop-probe  the incident to play (default aws-trio)
 //   --permissions=default|auto   Claude Code permission mode (default: default)
+//   --org=<slug>            organization slug (default collab-harness)
+//   --users-file=<path>     existing members, same shape as the collab harness's (see collab/index.ts);
+//                           every entry is used, and the stories look people up by name, so the file
+//                           must name alice, bob and carol (and dave for full-demo)
 //   --mod=<dir>             load a mod with --plugin-dir (not needed once installed)
 //   --landfall-bin=<path>   the landfall binary (same as LANDFALL_BIN)
-//   --speed=N               speed of the fast cut (default 3)
+//   --speed=N               speed of the fast cut (default 3). full-demo films itself at 2 and
+//                           ignores this in a live run; --compose of a full-demo run reads it (default 2)
 //   --keep-room             leave the room open at the end
 //   --no-desktop            skip every desktop step (and the widgets only the desktop seat adds)
 //   --desktop-handshake     edge-widgets: wait for the operator to open the desktop session (desktop-go) instead of opening it
@@ -74,7 +79,8 @@
 // `fullfilm.ts` turns that record into two films, each in real time and at 2x: `full-demo-grid.mp4` (2560x1440, the
 // four screens in a 2x2 grid with name, role and platform on each) and `full-demo-focus.mp4` (1920x1080, the screen
 // where the step happens fills the frame, the other three are thumbnails), both under a caption bar with the
-// narration. `terminal-probe` is not a measurement: it opens a room for exploring the terminal console by hand.
+// narration. `terminal-probe` and `desktop-probe` are not measurements: each opens a room for exploring the terminal
+// console, or the Claude desktop app, by hand.
 //
 // Every person's CLI is signed in as them (credentials.ts), the way
 // `landfall login` would have left it, so the mod's key 5 votes as the
@@ -1022,7 +1028,8 @@ async function main(): Promise<void> {
   if (!['default', 'auto'].includes(permissionMode)) throw new Error('--permissions must be default or auto: this harness never skips permissions');
   const modDir = flag(args, '--mod') ? resolve(flag(args, '--mod')!) : undefined;
   const speed = Number(flag(args, '--speed') ?? 3);
-  const orgSlug = 'collab-harness';
+  const orgSlug = flag(args, '--org') ?? 'collab-harness';
+  const usersFile = flag(args, '--users-file');
 
   const startedAt = Date.now();
   const runId = `pair-${startedAt}`;
@@ -1080,8 +1087,12 @@ async function main(): Promise<void> {
 
   // Investigators come in fleet order (alice, bob, carol, dave): carol is the
   // incident commander in the browser, everyone in the cast has a terminal.
-  const fleet = await ensureInvestigators({ count: 4, orgSlug, orgName: 'Collab Harness', log });
+  const fleet = await ensureInvestigators({ count: usersFile ? undefined : 4, orgSlug, orgName: 'Collab Harness', usersFile, log });
   const byName = new Map(fleet.map((i) => [i.name, i]));
+  // The stories name people (alice, bob, carol, dave); a users file that lacks one fails here, not mid-run.
+  const named = story.steps.flatMap((st) => ('who' in st && st.who !== 'all' ? [String(st.who)] : []));
+  const absent = [...new Set<string>(['carol', ...story.cast, ...named, ...(story.dave ? ['dave'] : [])])].filter((who) => !byName.has(who));
+  if (absent.length) throw new Error(`${usersFile ?? 'the fleet'} has no investigator named ${absent.join(', ')}: the ${storyName} story needs them by name`);
   const carol = byName.get('carol')!;
   const displayName = (who: string): string => byName.get(who)?.email.split('@')[0] ?? who;
   const withNames = (text: string): string => text.replace(/@@(\w+)@@/g, (_, who: string) => displayName(who));

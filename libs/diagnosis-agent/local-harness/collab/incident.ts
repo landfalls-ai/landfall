@@ -42,9 +42,24 @@ export async function createIncident(owner: Investigator, orgSlug: string, title
 
 /** Confirm an existing incident is readable by the owner (for `--incident`). */
 export async function assertIncidentExists(owner: Investigator, orgSlug: string, incidentId: string): Promise<string> {
+  return incidentTitle(owner, orgSlug, incidentId);
+}
+
+/** The room's title as a joining agent sees it. A web-declared room carries it on
+ * `incident.opened`'s payload; a room a trigger or the demo sandbox opened carries
+ * it on the incident record only (seen 2026-10-19: an empty title here made
+ * `join-brief` fail the anti-vacuity guard on every such room), so the listing
+ * is the fallback. Throws when the room is not readable at all. */
+export async function incidentTitle(owner: Investigator, orgSlug: string, incidentId: string): Promise<string> {
   const events = await readTimeline(owner.accessToken, orgSlug, incidentId);
   const opened = events.find((e) => e.type === 'incident.opened');
-  return String(opened?.payload?.['title'] ?? '');
+  const fromEvent = String(opened?.payload?.['title'] ?? '');
+  if (fromEvent) return fromEvent;
+  const listed = await api(`/o/${orgSlug}/incidents?limit=200`, { token: owner.accessToken });
+  if (!listed.ok) return '';
+  const body = (await listed.json()) as { items?: Array<{ id: string; title?: string }> } | Array<{ id: string; title?: string }>;
+  const items = Array.isArray(body) ? body : body.items ?? [];
+  return String(items.find((i) => i.id === incidentId)?.title ?? '');
 }
 
 /**
@@ -180,6 +195,115 @@ export async function speakIntoVoiceRoom(
   const summary = await api(`${base}/summary`, { token: owner.accessToken });
   await api(`${base}/recording/stop`, { method: 'POST', token: owner.accessToken });
   return { finalsAppended, summary: summary.ok ? await summary.json() : null };
+}
+
+// ---- persona plays (plays-personas.ts) --------------------------------------
+//
+// These return the status instead of throwing: a persona play asserts WHICH
+// refusal the product gave, so a non-2xx is data here, not an error.
+
+export interface HttpResult {
+  status: number;
+  text: string;
+  /** The body parsed as JSON; null when it is not JSON. */
+  json: unknown;
+}
+
+/** One request, never throwing on a status. */
+export async function http(
+  path: string,
+  init: { method?: string; token?: string; body?: unknown } = {},
+): Promise<HttpResult> {
+  const res = await api(path, { method: init.method ?? 'GET', ...(init.token ? { token: init.token } : {}), ...(init.body !== undefined ? { body: init.body } : {}) });
+  const text = await res.text();
+  let json: unknown = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    /* not JSON: the text is what there is */
+  }
+  return { status: res.status, text, json };
+}
+
+/** `POST /o/:slug/incidents/:id/events` as `token`, with a fresh `expectedSeq`
+ * read through the SAME token and a retry on a seq race (409), because Beacon
+ * and the agents write to the room while a play runs. Any other status comes
+ * back as it is: 403 is an answer, not an error. */
+export async function postEvent(
+  token: string,
+  orgSlug: string,
+  incidentId: string,
+  type: string,
+  payload: Record<string, unknown>,
+): Promise<HttpResult & { seq?: number }> {
+  let last: HttpResult = { status: 0, text: 'no attempt', json: null };
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const read = await http(`/o/${orgSlug}/incidents/${incidentId}/events`, { token });
+    // A token that cannot read the timeline cannot name a seq; post with 0 and let the product answer.
+    const rows = Array.isArray(read.json) ? (read.json as TimelineEvent[]) : [];
+    const expectedSeq = rows.reduce((max, e) => Math.max(max, e.seq ?? -1), -1) + 1;
+    last = await http(`/o/${orgSlug}/incidents/${incidentId}/events`, { method: 'POST', token, body: { type, expectedSeq, payload } });
+    if (last.status !== 409) break;
+  }
+  const seq = (last.json as { seq?: unknown } | null)?.seq;
+  return { ...last, ...(typeof seq === 'number' ? { seq } : {}) };
+}
+
+/** `GET /o/:slug/governance-settings` (owner/admin only). */
+export async function readGovernanceSettings(admin: Investigator, orgSlug: string): Promise<{ status: number; adminAdmitEnabled: boolean | null }> {
+  const res = await http(`/o/${orgSlug}/governance-settings`, { token: admin.accessToken });
+  const enabled = (res.json as { adminAdmitEnabled?: unknown } | null)?.adminAdmitEnabled;
+  return { status: res.status, adminAdmitEnabled: typeof enabled === 'boolean' ? enabled : null };
+}
+
+/** `PATCH /o/:slug/governance-settings { adminAdmitEnabled }`; true when the
+ * product accepted it AND a read-back shows the value. */
+export async function setAdminAdmitEnabled(admin: Investigator, orgSlug: string, enabled: boolean): Promise<boolean> {
+  const patched = await http(`/o/${orgSlug}/governance-settings`, { method: 'PATCH', token: admin.accessToken, body: { adminAdmitEnabled: enabled } });
+  if (patched.status < 200 || patched.status >= 300) return false;
+  return (await readGovernanceSettings(admin, orgSlug)).adminAdmitEnabled === enabled;
+}
+
+/** The dedicated direct-admit route, answering with whatever status it gives. */
+export function tryAdminAdmit(who: Investigator, orgSlug: string, incidentId: string, claimSeq: number, reason: string): Promise<HttpResult> {
+  return http(`/o/${orgSlug}/incidents/${incidentId}/claims/${claimSeq}/admit`, { method: 'POST', token: who.accessToken, body: { reason } });
+}
+
+/** The older override route, which carries only the class-level `member`
+ * requirement and so depends on the service's own admin check. */
+export function tryOverrideAdmit(who: Investigator, orgSlug: string, incidentId: string, claimSeq: number, reason: string): Promise<HttpResult> {
+  return http(`/o/${orgSlug}/incidents/${incidentId}/claims/${claimSeq}/override`, {
+    method: 'POST',
+    token: who.accessToken,
+    body: { decision: 'admit', reason },
+  });
+}
+
+/** The handoff brief ("known / tried / pending") as the room audience reads it. */
+export function readCatchUp(token: string, orgSlug: string, incidentId: string): Promise<HttpResult> {
+  return http(`/o/${orgSlug}/incidents/${incidentId}/oncall/catch-up`, { token });
+}
+
+/** A page of the organization's audit log, newest first (owner/admin only). */
+export function readAuditPage(token: string, orgSlug: string, limit = 200): Promise<HttpResult> {
+  return http(`/o/${orgSlug}/audit?limit=${limit}&routine=hide`, { token });
+}
+
+/** `POST /me/api-keys`: the full key is in this response and nowhere else. */
+export async function createApiKey(owner: Investigator, orgSlug: string, name: string): Promise<{ status: number; id?: string; key?: string; text: string }> {
+  const res = await http('/me/api-keys', { method: 'POST', token: owner.accessToken, body: { orgSlug, name } });
+  const body = res.json as { id?: unknown; key?: unknown } | null;
+  return {
+    status: res.status,
+    ...(typeof body?.id === 'string' ? { id: body.id } : {}),
+    ...(typeof body?.key === 'string' ? { key: body.key } : {}),
+    text: res.text,
+  };
+}
+
+/** `DELETE /me/api-keys/:id?orgSlug=` (204). */
+export function revokeApiKey(owner: Investigator, orgSlug: string, id: string): Promise<HttpResult> {
+  return http(`/me/api-keys/${encodeURIComponent(id)}?orgSlug=${encodeURIComponent(orgSlug)}`, { method: 'DELETE', token: owner.accessToken });
 }
 
 export type { TimelineEvent };

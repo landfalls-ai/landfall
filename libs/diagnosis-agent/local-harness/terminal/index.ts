@@ -11,7 +11,9 @@
 //
 //   --scenario=<key>        simulation scenario for the room (default cache-stampede)
 //   --incident=<id>         join an existing room instead
-//   --script=busy|idle|smoke  the typist's choreography (default busy)
+//   --script=busy|idle|hold|smoke  the typist's choreography (default busy); hold asks the
+//                           agent to share something that names the repository, which the
+//                           daemon must hold until the person allows it
 //   --permissions=auto|default|skip   Claude Code permission mode (default auto)
 //   --agent=claude          the agent host (only Claude Code today)
 //   --model=<alias>         passed to the agent as --model
@@ -19,7 +21,9 @@
 //   --browser               also record the war room in a headless browser
 //   --no-video              keep the cast, skip the mp4
 //   --org=<slug>            organization (default collab-harness)
-//   --users-file=<path>     existing members (remote runs), first is owner
+//   --users-file=<path>     existing members (remote runs), first is owner. The whole file is
+//                           seated and must have alice, bob and carol by name: the scripts
+//                           name them, and a run fails before any room opens when one is missing
 //   --idle-timeout=ms       wait budget for one agent turn (default 240000)
 //   --helper                after the join, start a scripted agent of the SAME
 //                           person in the SAME workspace that calls get_updates
@@ -30,9 +34,14 @@
 //   --no-daemon             LANDFALL_DAEMON=0 for the agent's serve: the per-process
 //                           fallback, for a before/after against the daemon
 //   --mod=<dir>             load a Claude Code mod for the session (--plugin-dir),
-//                           e.g. external/landfall-cli/plugins/claude-code
+//                           e.g. external/landfall-cli/plugins/claude-code at the pinned
+//                           tag (v0.10.0 at the current pin); an older tag has an earlier
+//                           version of that plugin, so take the path from a v0.10.x checkout
+//                           or an installed v0.10.x CLI
 //   --snap-ms=N             background pane snapshot interval (default 5000); the
 //                           passive-channel timings are only as fine as this
+//   --keep-room             leave the scenario room open at the end of the run; by default
+//                           it is resolved, so the next run is not folded into it by alert dedup
 //
 // Environment: CORE_API_BASE_URL (default http://localhost:3001), WEB_BASE_URL
 // (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN. A LANDFALL_BIN
@@ -57,6 +66,9 @@ import { composite, renderCast } from './video';
 import { createWorkspace, WORKSPACE_FINGERPRINTS } from './workspace';
 
 export const RUNS_DIR = join(__dirname, '..', '.runs', 'terminal');
+
+/** The people every script names: alice at the terminal, bob and carol as scripted teammates. */
+const CAST = ['alice', 'bob', 'carol'] as const;
 
 function flag(args: string[], name: string): string | undefined {
   const eq = args.find((a) => a.startsWith(`${name}=`));
@@ -197,7 +209,14 @@ async function main(): Promise<void> {
 
   // People and room. Three members: alice at the terminal, bob and carol as
   // scripted teammates whose agents give the room presence and inject findings.
-  const investigators = await ensureInvestigators({ count: 3, orgSlug, orgName: 'Collab Harness', usersFile, log });
+  // A users file is seated whole and the three are picked by name (pair.ts does the
+  // same): taking its first three entries seated alice, adam and bob from a personas
+  // file and failed on carol only after the room was open.
+  const members = await ensureInvestigators({ count: usersFile ? undefined : 3, orgSlug, orgName: 'Collab Harness', usersFile, log });
+  const seated = new Map(members.map((i) => [i.name, i]));
+  const absent = CAST.filter((who) => !seated.has(who));
+  if (absent.length) throw new Error(`${usersFile ?? 'the fleet'} has no investigator named ${absent.join(', ')}: the ${scriptName} script needs ${CAST.join(', ')} by name`);
+  const investigators = CAST.map((who) => seated.get(who)!);
   await freshenSessions(investigators, orgSlug, log);
   const alice = investigators[0];
   const byName = new Map(investigators.map((i) => [i.name, i]));

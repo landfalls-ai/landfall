@@ -1,0 +1,8 @@
+[
+  { "name": "alice", "email": "collab-alice@landfall.local", "role": "owner" },
+  { "name": "adam", "email": "loop-adam@landfall.local", "role": "admin" },
+  { "name": "bob", "email": "collab-bob@landfall.local", "role": "responder" },
+  { "name": "carol", "email": "collab-carol@landfall.local", "role": "responder" },
+  { "name": "vic", "email": "loop-vic@landfall.local", "role": "viewer" },
+  { "name": "zed", "email": "loop-zed@landfall.local", "role": "owner", "org": "loop-other" }
+]

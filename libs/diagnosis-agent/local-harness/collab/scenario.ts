@@ -5,7 +5,7 @@
 // its outcome is not this harness's concern), and the fleet joins alongside.
 import { HttpTriggerGateway, ScenarioRunner, scenarioByKey, TelemetrySimulator } from '@landfall/simulation';
 import { configureAwsConnection, CORE_API_BASE_URL, mintIngestToken } from '../bootstrap';
-import { readTimeline } from './incident';
+import { incidentTitle } from './incident';
 import type { Investigator } from './types';
 
 export async function materializeScenario(
@@ -30,7 +30,5 @@ export async function materializeScenario(
   // A scenario has no display title of its own: the trigger names the incident.
   // Read the title the trigger actually gave it, so the brief play verifies
   // against what a joining agent should see, not against the scenario key.
-  const events = await readTimeline(owner.accessToken, orgSlug, result.incident.incidentId);
-  const opened = events.find((e) => e.type === 'incident.opened');
-  return { incidentId: result.incident.incidentId, title: String(opened?.payload?.['title'] ?? '') };
+  return { incidentId: result.incident.incidentId, title: await incidentTitle(owner, orgSlug, result.incident.incidentId) };
 }

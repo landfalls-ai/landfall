@@ -288,7 +288,7 @@ sharing context in one room** (2026-09-13): `pnpm nx run diagnosis-agent:collab-
 agent(s) joined through their own share link, into one incident and asserts what crosses between
 them (ungated notes, gated findings held until an admin admits or another human corroborates,
 artifacts, presence, search) with publish-to-visible latency per observer. No model, about a
-minute, `--keep` leaves the fleet joined for manual debugging in the browser; needs a core-api
+minute (the `quiet` play is the exception: it needs a model, skip it with `--skip=quiet`), `--keep` leaves the fleet joined for manual debugging in the browser; needs a core-api
 with `ADMISSION_GATE_ENABLED=true` to exercise the gate. Guide:
 `.specify/local-investigation-harness/COLLAB-QUICKSTART.md`.
 

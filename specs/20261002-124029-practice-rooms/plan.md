@@ -134,10 +134,10 @@ for two minutes is failed and cleaned up. Engine state lives in the row, so a re
 Routes under `o/:slug/practice`: `GET catalog`, `GET current`, `POST runs` (start), `POST
 runs/:id/join`, `POST runs/:id/hints/next`, `GET runs/:id/guide`, `GET|POST runs/:id/console/...`,
 `POST runs/:id/end`, `GET runs/:id/debrief`. All behind the existing guards; console routes require a
-human session (no API-key or agent principal).
+human session (no API-key or agent principal). Not in code as of 2026-10-19: the console routes (`runs/:id/console/...`) do not exist, and `apps/core-api/src/practice/` has no console controller.
 
 Enablement: env `PRACTICE_ENABLED` = `off` | `all` | comma-separated organization slugs, default `off`;
-`PRACTICE_MAX_CONCURRENT` default 3. The web learns it from `GET catalog` (404 when off).
+`PRACTICE_MAX_CONCURRENT` default 3 (correction 2026-10-19: the schema default is 1, in `libs/config/src/config.schema.ts`). The web learns it from `GET catalog` (404 when off).
 
 ### D6. Scenario kit
 
@@ -181,6 +181,8 @@ timeline as applied by that person. No MCP tool, no agent path, and it never ind
 the fix. Recorded in Complexity Tracking and to be noted in the constitution as a PATCH (precedent:
 v2.2.1).
 
+Not in code as of 2026-10-19: no sandbox console route or page exists yet, and `apps/core-api/src/practice/` has no console controller.
+
 ### D8. Web
 
 **Revised 2026-10-02 by the operator**: no side-menu entry. The entry is a Demo button on the Incidents
@@ -221,7 +223,7 @@ registry's 6-field cron support.
 
 1. **Scenario kit and two wrapped engines** (library only, no product change): types, IO, catalog,
    `one-bad-value`, `everything-is-red`, unit tests, a CLI to run a scenario locally against a
-   LocalStack container.
+   LocalStack container. Not in code as of 2026-10-19: no practice CLI exists (`libs/simulation/src/practice/` is the library, and no command or project target runs it).
 2. **Scoped connections** (D3) with resolver tests. Ships dark; nothing creates a scoped connection yet.
 3. **Lifecycle** (D5): migration, module, job, start, join, end, cleanup, enablement, containment (D4).
 4. **Web**: catalog, scenario page, guide panel, debrief, Home invitation, rail entry.

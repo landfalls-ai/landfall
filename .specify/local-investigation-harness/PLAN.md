@@ -1,5 +1,8 @@
 # Local Investigation & Validation Harness — plan
 
+Status (2026-10-19): built. The harness exists since feature 119 (`specs/119-local-investigation-harness/`). Its code is `libs/diagnosis-agent/local-harness/index.ts`, run as `pnpm nx run diagnosis-agent:local-harness -- --scenario=<key>`. This file is the original design, kept as written; the notes below mark where the built code differs. The current entry points are listed in `REPEAT-INCIDENTS-PLAN.md`, section 1, in this directory.
+
+The status line after this one is the 2026-08-19 state, when the design was drafted.
 Status: DRAFT, not yet built. Prepared 2026-08-19 per operator request; execution starts
 next session on Phase 0. Grounded in the actual local setup from the same session
 (`.env` Beacon/Ollama wiring, `DIAGNOSIS_RUN_TIMEOUT_MS`) and a direct read of the repo's
@@ -8,7 +11,7 @@ existing scenario/signals code — not assumed.
 ## Goal
 
 A repeatable, on-demand local flow that:
-1. Runs diverse incident scenarios through Beacon on local Ollama (`qwen3.8:latest`).
+1. Runs diverse incident scenarios through Beacon on local Ollama (`qwen3.8:latest` as drafted; the default is `qwen3-coder:30b`, feature 120).
 2. Feeds those scenarios through the same dynamic signal-discovery path production uses
    (`libs/signals` plugins), backed by local mocks — never real credentials, never the
    live `app.landfalls.ai` org.
@@ -28,8 +31,8 @@ no unattended scheduled loop) for now.
 
 ## What already exists (verified by reading the code, not assumed)
 
-- **Beacon → local Ollama**: wired in `.env` (`OLLAMA_MODEL=qwen3.8:latest`,
-  `OLLAMA_BASE_URL`), `DIAGNOSIS_RUN_TIMEOUT_MS=600000` (default 120s is Bedrock-sized,
+- **Beacon → local Ollama**: wired in `.env` (`OLLAMA_MODEL=qwen3.8:latest` as drafted; the code default is
+  `qwen3-coder:30b` since feature 120, `OLLAMA_BASE_URL`), `DIAGNOSIS_RUN_TIMEOUT_MS=600000` (default 120s is Bedrock-sized,
   too tight for local Qwen3.8 — confirmed live this session, standalone harness run took
   ~5 min, the app-level run needed the full 10 min ceiling once to fully land its
   hypothesis + proposal + 5 widgets).
@@ -41,6 +44,9 @@ no unattended scheduled loop) for now.
   materialized against **LocalStack**, seed-deterministic). `libs/simulation/src/cli.ts`
   already runs one by key. This is the extension point for new scenarios — no new
   mechanism needed, just new files in the same shape.
+  Note (2026-10-19): the registry now has six scenarios: `cloudfront-5xx`, `payments-degraded`,
+  `db-pool-exhaustion`, `queue-backlog`, `cache-stampede` and `adversarial-misleading`. The
+  "currently" list above is the two the draft saw.
 - **Dynamic signal-discovery plugin catalog** (`libs/signals/src/plugins/`): exactly 4
   provider types today — `cloudwatch`, `datadog`, `coralogix`, `github`. This is the
   mechanism the constitution requires every integration to use (no agent-side
@@ -160,7 +166,7 @@ schema, since live data isn't pullable from this org (see Real-traffic recording
 Coralogix stays deferred (no mock infra yet, bigger lift) unless it turns out to matter.
 
 ### Phase 3 — the harness script itself
-New `libs/diagnosis-agent/local-harness.mjs` (co-located with the existing
+New `libs/diagnosis-agent/local-harness.mjs` (built as `libs/diagnosis-agent/local-harness/index.ts`; co-located with the existing
 `live-session.mjs`/`eval.mjs`, same ESM module, reuses `buildModel()`), or a thin
 `scripts/` wrapper calling core-api's real HTTP API (closer to what actually runs in
 production than the standalone in-process harness). Per run:
@@ -193,7 +199,7 @@ production than the standalone in-process harness). Per run:
    existing `cassettes/trust.json` pass-rate pattern.
 
 ### Phase 4 — run it
-On-demand: `node libs/diagnosis-agent/local-harness.mjs [--scenario=<key>]` (or whatever
+On-demand: `node libs/diagnosis-agent/local-harness.mjs [--scenario=<key>]` (built instead as `pnpm nx run diagnosis-agent:local-harness -- --scenario=<key>`, code in `local-harness/index.ts`; or whatever
 the final script is named), invoked by the operator or by the assistant when asked to
 "run a local validation pass." No scheduled/unattended execution per the operator's
 decision — revisit if this stays valuable and low-noise enough to automate later.
