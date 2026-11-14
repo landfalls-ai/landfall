@@ -562,6 +562,13 @@ export const configSchema = z.object({
    *  clamp lives in the config service, NOT at the call sites, so there is
    *  exactly one place it can be got wrong. */
   TENANT_IDP_ALLOW_INSECURE: z.string().default('false'),
+  /** LOCAL DEVELOPMENT ONLY. Comma-separated DNS servers (`host` or `host:port`) that
+   *  domain-claim verification asks for its `_landfall-verification.<domain>` TXT record,
+   *  instead of the system resolver: a laptop's own test domain (e.g. a local identity
+   *  provider's `*.test` users) has no public DNS to put the record in. Ignored whenever
+   *  NODE_ENV=production (the clamp is in AppConfigService): a resolver the operator points
+   *  at could prove any domain. */
+  DOMAIN_CLAIM_DNS_SERVERS: z.string().default(''),
 
   // ── specs/106-url-ssrf-boundary (epic #331): the integrations-boundary address
   // policy ────────────────────────────────────────────────────────────────────

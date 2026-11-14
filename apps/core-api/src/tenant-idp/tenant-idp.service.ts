@@ -28,6 +28,7 @@ import {
 } from '@landfall/tenant-idp';
 import type { SetTenantIdp, TenantIdpView } from '@landfall/contracts';
 import { SecretsBackend } from '../integrations/secrets-backend.port';
+import { providerFetchPolicy } from './provider-fetch-policy';
 import { errorMessage } from '../common/error-message';
 
 /** Where a tenant's OIDC client secret lives. The tenant id is IN the name, so
@@ -143,7 +144,7 @@ export class TenantIdpService {
     let document: unknown;
     try {
       const result = await safeFetchJson(url, {
-        allowInsecureHttp,
+        ...providerFetchPolicy(allowInsecureHttp),
         maxBytes: SIZE_CAPS.discovery,
         timeoutMs: Math.max(1_000, VALIDATION_BUDGET_MS - (Date.now() - startedAt)),
       });
@@ -166,7 +167,7 @@ export class TenantIdpService {
     let keySet: unknown;
     try {
       const result = await safeFetchJson(discovery.metadata.jwksUri, {
-        allowInsecureHttp,
+        ...providerFetchPolicy(allowInsecureHttp),
         maxBytes: SIZE_CAPS.jwks,
         timeoutMs: Math.max(1_000, VALIDATION_BUDGET_MS - (Date.now() - startedAt)),
       });

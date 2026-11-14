@@ -698,6 +698,20 @@ export class AppConfigService {
       allowInsecureHttp: this.nodeEnv === 'production' ? false : requested,
     };
   }
+  /**
+   * The DNS servers domain-claim verification asks instead of the system resolver
+   * (`DOMAIN_CLAIM_DNS_SERVERS`), or `[]` for the system resolver. Always `[]` in
+   * production, here and nowhere else: verification is what proves an organization owns a
+   * domain, and a resolver of the operator's choosing could prove any.
+   */
+  get domainClaimDnsServers(): string[] {
+    if (this.nodeEnv === 'production') return [];
+    return (this.get('DOMAIN_CLAIM_DNS_SERVERS') ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
 
   /**
    * specs/106-url-ssrf-boundary (epic #331) — the integrations boundary's own

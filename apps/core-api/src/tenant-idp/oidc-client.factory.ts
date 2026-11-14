@@ -19,6 +19,7 @@ import {
   type DiscoveredMetadata,
 } from '@landfall/tenant-idp';
 import { loadOpenIdClient } from './openid-client.loader';
+import { providerFetchPolicy } from './provider-fetch-policy';
 
 /** Everything the callback needs to verify an assertion for ONE organization. */
 export interface ProviderContext {
@@ -179,7 +180,7 @@ export class OidcClientFactory {
         method,
         headers,
         body: typeof init?.body === 'string' ? init.body : undefined,
-        allowInsecureHttp,
+        ...providerFetchPolicy(allowInsecureHttp),
         maxBytes: SIZE_CAPS.jwks,
         timeoutMs: 5_000,
       });

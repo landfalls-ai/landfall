@@ -41,8 +41,9 @@ export class DomainClaimService implements ScheduledJob {
   constructor(
     // Kept as a constructor parameter so the injection order (and every spec's
     // positional fake) is unchanged; its only reader was the BACKGROUND_ROLES guard,
-    // which now lives in ScheduledJobRegistry (pluggable-core US2).
-    _config: AppConfigService,
+    // which now lives in ScheduledJobRegistry (pluggable-core US2). Read again for the
+    // local-development DNS servers (`domainClaimDnsServers`).
+    private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
@@ -245,12 +246,24 @@ export class DomainClaimService implements ScheduledJob {
 
   private async lookupProves(domain: string, token: string): Promise<boolean> {
     try {
-      const records = await dns.resolveTxt(verificationRecordName(domain));
+      const records = await this.resolveTxt(verificationRecordName(domain));
       return txtRecordsProve(records, token);
     } catch {
       // NXDOMAIN, SERVFAIL, timeout — all "not proven". Never "proven".
       return false;
     }
+  }
+
+  /**
+   * The TXT lookup: the system resolver, or the configured local-development servers
+   * (`DOMAIN_CLAIM_DNS_SERVERS`, always empty in production).
+   */
+  private resolveTxt(name: string): Promise<string[][]> {
+    const servers = this.config?.domainClaimDnsServers ?? [];
+    if (servers.length === 0) return dns.resolveTxt(name);
+    const resolver = new dns.Resolver({ timeout: 3_000, tries: 1 });
+    resolver.setServers(servers);
+    return resolver.resolveTxt(name);
   }
 
   private toView(row: {

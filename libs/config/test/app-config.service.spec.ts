@@ -63,6 +63,22 @@ describe('AppConfigService.integrations.allowInsecureUrls — clamped in product
   });
 });
 
+describe('AppConfigService.domainClaimDnsServers — local development only', () => {
+  it('is the system resolver ([]) by default', () => {
+    expect(makeConfig({ NODE_ENV: 'development' }).domainClaimDnsServers).toEqual([]);
+  });
+
+  it('splits and trims the list outside production', () => {
+    const config = makeConfig({ NODE_ENV: 'development', DOMAIN_CLAIM_DNS_SERVERS: ' 127.0.0.1:15353, ,::1 ' });
+    expect(config.domainClaimDnsServers).toEqual(['127.0.0.1:15353', '::1']);
+  });
+
+  it('is FORCED empty in production: a resolver of the operator\'s choosing could prove any domain', () => {
+    const config = makeConfig({ NODE_ENV: 'production', DOMAIN_CLAIM_DNS_SERVERS: '127.0.0.1:15353' });
+    expect(config.domainClaimDnsServers).toEqual([]);
+  });
+});
+
 describe('AppConfigService.integrationsPrivateHttp — deployment gate for the plain-http opt-in', () => {
   it('is empty by default, which refuses the opt-in for every organization', () => {
     expect(makeConfig({ NODE_ENV: 'production' }).integrationsPrivateHttp).toEqual({ orgIds: [], cidrs: [] });
