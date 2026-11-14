@@ -17,6 +17,8 @@ import {
   classifyHostname,
   devExemptAddressPolicy,
   devExemptHostnamePolicy,
+  guardedFetch,
+  SIZE_CAPS,
   type SafeFetchOptions,
 } from '@landfall/net-policy';
 
@@ -33,4 +35,19 @@ export function providerFetchPolicy(allowInsecureHttp: boolean): ProviderFetchPo
     classifyAddressOverride: devExemptAddressPolicy(classifyAddress),
     classifyHostnameOverride: devExemptHostnamePolicy(classifyHostname),
   };
+}
+
+/**
+ * The `fetch` openid-client gets for an organization's provider: net-policy's `guardedFetch`
+ * under the policy above. It carries the request body whatever its type: openid-client sends
+ * the token request's form as `URLSearchParams`, not a string, and an adapter that passed only
+ * string bodies sent the token endpoint an empty POST, so every code exchange was refused
+ * (`invalid_request`) and no sign-in through an organization's provider could complete.
+ */
+export function providerFetch(allowInsecureHttp: boolean): typeof fetch {
+  return guardedFetch({
+    ...providerFetchPolicy(allowInsecureHttp),
+    maxBytes: SIZE_CAPS.jwks,
+    timeoutMs: 5_000,
+  });
 }
