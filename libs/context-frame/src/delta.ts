@@ -81,6 +81,9 @@ const SUBSTANTIVE_TYPES: ReadonlySet<string> = new Set([
   // being attached or detached.
   'cluster.involved',
   'cluster.uninvolved',
+  // A link from the room to a view of the incident elsewhere (a dashboard, a saved search, a
+  // trace): evidence a teammate should know exists, like a source being attached.
+  'external.view.linked',
 ]);
 
 /**
@@ -245,6 +248,8 @@ function summaryOf(e: FrameEvent): string {
     else if (e.type === 'memory.proposed') text = titlesOf(p['facts']);
     else if (e.type === 'related.suggested') text = titlesOf(p['candidates']);
     else if (e.type === 'memory.proposal.decided') text = typeof p['decision'] === 'string' ? `${p['decision']} #${Number(p['proposedSeq'])}/${String(p['factKey'] ?? '')}` : '';
+    // The view's label and its address, so an agent can open it.
+    else if (e.type === 'external.view.linked') text = [p['label'], p['url']].filter((v) => typeof v === 'string' && v).join(' ');
     // 2026-09-29: the lifecycle rows ("resolved: <note>", "severity set to
     // sev1") and a suggestion applied outside Landfall.
     else text = decisionSummaryOf(e);

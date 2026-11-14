@@ -13,7 +13,14 @@
 // `TriggerProvider` port's own rule) and has no tenant to check a connection against.
 
 import { UnprocessableEntityException } from '@nestjs/common';
-import { normalizeTriggerTags, tagEntriesFromStrings, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
+import {
+  normalizeTriggerLinks,
+  normalizeTriggerTags,
+  tagEntriesFromStrings,
+  type NormalizedTrigger,
+  type Severity,
+  type TriggerProvider,
+} from '@landfall/triggers';
 import { SourceTriggerPayloadSchema, type SourceTriggerPayload } from '@landfall/signals';
 import { asRecord, contentHash, resolveEntityFromHints, str } from './shared';
 
@@ -55,6 +62,10 @@ export function normalizeRemoteSource(body: Record<string, unknown>): Normalized
   const hash = contentHash(rawPayload);
   // specs/20261017-oncall-routing-autopage (review 4): the `key:value` hints as routing tags.
   const tags = normalizeTriggerTags(tagEntriesFromStrings(payload.entityHints ?? []));
+  // The service's own links (a runbook, a dashboard, a view of the evidence in its product),
+  // through the same http(s)-only, deduplicated, capped filter every provider's links take.
+  // A link with no `kind` is a plain `link`; a `runbook` is read when the investigation starts.
+  const links = normalizeTriggerLinks((payload.links ?? []).map((l) => ({ kind: l.kind ?? 'link', url: l.url, label: l.label })));
 
   return {
     source: 'remote',
@@ -73,6 +84,7 @@ export function normalizeRemoteSource(body: Record<string, unknown>): Normalized
     deliveryIdSource: payload.dedupKey ? 'provider' : 'derived',
     kind,
     ...(tags ? { tags } : {}),
+    ...(links.length ? { links } : {}),
   };
 }
 

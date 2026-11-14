@@ -9,6 +9,7 @@ import { projectThreads } from '../lib/projections/threads';
 import { projectReactions, REACTION_KINDS, type ReactionKind, type ReactionsByKind } from '../lib/projections/reactions';
 import { firstUnreadSeq, readLastSeen, writeLastSeen } from '../lib/projections/unread';
 import { FOLLOW_UP_EVENT_TYPES, isDeclarationRow, renderMessage, renderQueryGroup, type RenderContext } from './messageRenderers';
+import { isRoomLinkRow } from './roomLinks';
 import type { MemoryDecisionInfo } from './cards/MemoryProposalCard';
 import type { RelatedJudgeInput, RelatedJudgmentInfo } from './cards/RelatedIncidentsCard';
 import type { ConfirmMappingInput, RepoMappingConfirmedInfo } from './cards/ChangeCard';
@@ -235,6 +236,8 @@ function visibleBeforeFold(events: IncidentEvent[], subTab: string): IncidentEve
     const isWorkflow = e.type === 'stage.changed' || e.type === 'workflow.finding';
     // 20260904-090804: a provider's repeat / recovery on an already-open room.
     const isTriggerFollowUp = e.type === 'trigger.repeated' || e.type === 'trigger.recovered';
+    // The room's links outside Landfall: the opening alert's, and views linked since.
+    const isLink = isRoomLinkRow(e);
     const isVoice = VOICE_ROWS.includes(e.type);
     // 20260921-101054 (FR-009/R5): `agent.step` and the `agent.run.*` trio
     // already pass through `isAgentChat`; ChatStream folds them into one
@@ -256,6 +259,7 @@ function visibleBeforeFold(events: IncidentEvent[], subTab: string): IncidentEve
       !isStatus &&
       !isWorkflow &&
       !isTriggerFollowUp &&
+      !isLink &&
       !isVoice &&
       !isListening &&
       !isCard
@@ -268,6 +272,7 @@ function visibleBeforeFold(events: IncidentEvent[], subTab: string): IncidentEve
       // Org/incident-wide, like the voice room and the listening toggle — not
       // attributable to one member's sub-investigation trail.
       if (isCard) return false;
+      if (isLink) return false;
       if (isEdge || isRemediation) {
         return String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
       }

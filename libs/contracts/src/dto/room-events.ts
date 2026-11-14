@@ -307,7 +307,9 @@ export type RepoMappingConfirmedPayload = z.infer<typeof RepoMappingConfirmedPay
 
 // ── Trigger links (additive on `incident.triggered`) ───────────────────────
 
-export const INCIDENT_LINK_KINDS = ['runbook', 'dashboard', 'alert'] as const;
+/** `link` is a plain link with no stated purpose: what a remote source's trigger sends
+ * when it gives a `{ label, url }` and no `kind` (`SourceTriggerPayload.links`). */
+export const INCIDENT_LINK_KINDS = ['runbook', 'dashboard', 'alert', 'link'] as const;
 export const IncidentLinkKindSchema = z.enum(INCIDENT_LINK_KINDS);
 export type IncidentLinkKind = z.infer<typeof IncidentLinkKindSchema>;
 

@@ -317,6 +317,28 @@ components:
         - "window"
         - "tenant"
       type: "object"
+    SourceTriggerLink:
+      properties:
+        label:
+          maxLength: 120
+          minLength: 1
+          type: "string"
+        url:
+          description: "An http(s) URL. Anything else is dropped, never shown."
+          format: "uri"
+          type: "string"
+        kind:
+          description: "What the link is. A `runbook` is read when the investigation starts. Default `link`."
+          enum:
+            - "runbook"
+            - "dashboard"
+            - "alert"
+            - "link"
+          type: "string"
+      required:
+        - "label"
+        - "url"
+      type: "object"
     SourceTriggerPayload:
       properties:
         landfallSource:
@@ -360,6 +382,12 @@ components:
             - "trigger"
             - "recovery"
           type: "string"
+        links:
+          description: "Up to 10 links shown on the room's timeline with the alert that opened it."
+          items:
+            "$ref": "#/components/schemas/SourceTriggerLink"
+          maxItems: 10
+          type: "array"
       required:
         - "landfallSource"
         - "connectionId"

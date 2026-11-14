@@ -173,6 +173,19 @@ export const LogsRangeRequestSchema = z
 
 export const SourceTriggerSeveritySchema = z.enum(['sev1', 'sev2', 'sev3', 'sev4']);
 
+/** One link a hosted service sends with its trigger: a runbook, a dashboard, the alert's own
+ * page, or a view of the evidence in the service's own product. */
+export const SourceTriggerLinkSchema = z
+  .object({
+    label: z.string().min(1).max(120),
+    url: z.string().url().openapi({ description: 'An http(s) URL. Anything else is dropped, never shown.' }),
+    kind: z
+      .enum(['runbook', 'dashboard', 'alert', 'link'])
+      .optional()
+      .openapi({ description: "What the link is. A `runbook` is read when the investigation starts. Default `link`." }),
+  })
+  .openapi('SourceTriggerLink');
+
 /** What a hosted service POSTs to `POST /triggers` to open (or recover) an incident. */
 export const SourceTriggerPayloadSchema = z
   .object({
@@ -186,6 +199,11 @@ export const SourceTriggerPayloadSchema = z
     summary: z.string().optional(),
     url: z.string().url().optional(),
     kind: z.enum(['trigger', 'recovery']).optional(),
+    links: z
+      .array(SourceTriggerLinkSchema)
+      .max(10)
+      .optional()
+      .openapi({ description: "Up to 10 links shown on the room's timeline with the alert that opened it." }),
   })
   .openapi('SourceTriggerPayload');
 
@@ -203,6 +221,7 @@ export type MetricsRangeRequest = z.infer<typeof MetricsRangeRequestSchema>;
 export type LogsStreamsRequest = z.infer<typeof LogsStreamsRequestSchema>;
 export type LogsRangeRequest = z.infer<typeof LogsRangeRequestSchema>;
 export type SourceTriggerPayload = z.infer<typeof SourceTriggerPayloadSchema>;
+export type SourceTriggerLink = z.infer<typeof SourceTriggerLinkSchema>;
 
 /** One protocol operation: its HTTP form, its gRPC rpc, and the schemas both carry. */
 export interface SourceProtocolRoute {

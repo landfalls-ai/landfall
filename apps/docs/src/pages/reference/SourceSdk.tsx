@@ -367,7 +367,8 @@ sourceConformance(
   "dedupKey": "checkout-p99-2026-09-06", // stable per alert; a recovery reuses it
   "summary": "...",
   "url": "https://...",
-  "kind": "trigger"                      // or "recovery"
+  "kind": "trigger",                     // or "recovery"
+  "links": [{ "label": "...", "url": "https://...", "kind": "link" }] // optional, up to 10; kind: runbook | dashboard | alert | link
 }`}
         </CodeBlock>
 

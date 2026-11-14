@@ -34,6 +34,7 @@ import type { QueryGroup } from './coalesceQueries';
 import { isDirectedAddress } from './isDirectedAddress';
 import { CONFIDENCE_LABELS, confidenceLevel, type ConfidenceLevel } from '../lib/confidence';
 import { estimateLines, renderMarkdown, splitHeadline } from './markdownNodes';
+import { externalViewOf, RoomLinkAnchor, RoomLinkList, triggerLinksOf } from './roomLinks';
 import { MemoryProposalCard, type MemoryDecisionInfo, type MemoryFact } from './cards/MemoryProposalCard';
 import { LearnedCard, type MemoryLearnedPayload } from './cards/LearnedCard';
 import { ClusterInvolvedCard, type ClusterInvolvedPayload } from './cards/ClusterInvolvedCard';
@@ -1833,6 +1834,33 @@ export function renderMessage(
     // 20260904-090804 (alert dedup and recovery): a provider's repeat or
     // recovery for an alert whose room is already open. One system line each;
     // a recovery never changes the room's status (resolution stays human).
+    // The links the alert that opened the room carried (a runbook, a dashboard, the alert's
+    // own page, a view of the evidence elsewhere). The trigger itself is the header's; this
+    // row exists only when it brought links, and every link opens outside the room.
+    case 'incident.triggered': {
+      const links = triggerLinksOf(e);
+      if (links.length === 0) return null;
+      return (
+        <SystemLine key={key}>
+          ⧉ Links from the alert that opened this room: <RoomLinkList links={links} />
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+    // A view of this incident somewhere else, linked by a person, an agent or an automation.
+    case 'external.view.linked': {
+      const view = externalViewOf(e);
+      if (!view) return null;
+      // No "linked by": the type is open to every principal, so the server stamps no name and
+      // a name in the payload would be whatever the poster typed.
+      return (
+        <SystemLine key={key}>
+          ▣ View: <RoomLinkAnchor link={view} />
+          {view.source ? ` · in ${view.source}` : ''}
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
     case 'trigger.repeated': {
       const provider = providerLabel(String(p.source ?? ''));
       const msg = String(p.message ?? '');
