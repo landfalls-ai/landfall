@@ -52,8 +52,13 @@ services:
   # NOTE: kept on Keycloak's built-in dev H2 store for simplicity. It is NOT wired to
   # postgres here; depends_on only ensures Postgres is healthy for other services'
   # startup ordering. Do not use dev-mode/H2 in production.
+  # Behind the `keycloak` profile: locally an organization signs in through its own OIDC
+  # provider (the land family's Landbright), and core-api runs with KEYCLOAK_URL=disabled,
+  # as `dev` on AWS does. Start it only to work on the Keycloak branch itself:
+  #   docker compose -f deploy/docker/docker-compose.yml --profile keycloak up -d keycloak
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
+    profiles: ['keycloak']
     command: ['start-dev', '--import-realm']
     environment:
       KEYCLOAK_ADMIN: admin
@@ -378,6 +383,25 @@ services:
     depends_on:
       - prometheus
       - tempo
+    restart: unless-stopped
+
+  # A DNS server for this laptop's test domains (profile `local-dns`). Domain-claim
+  # verification looks for a `_landfall-verification.<domain>` TXT record, and a local
+  # identity provider's users have addresses at a domain no public DNS holds (e.g.
+  # `landbright.test`). core-api asks this server instead when DOMAIN_CLAIM_DNS_SERVERS
+  # names it (ignored in production). Records live in local-dns/zones/db.test, which is
+  # ignored by git: copy db.test.example, paste the record value Settings → Domains shows,
+  # then restart this service. See docs/integrations/land-family-local.md.
+  local-dns:
+    image: coredns/coredns:1.11.3
+    profiles: ['local-dns']
+    command: ['-conf', '/etc/coredns/Corefile']
+    ports:
+      - '127.0.0.1:15353:53/udp'
+      - '127.0.0.1:15353:53/tcp'
+    volumes:
+      - ./local-dns/Corefile:/etc/coredns/Corefile:ro
+      - ./local-dns/zones:/zones:ro
     restart: unless-stopped
 
 volumes:

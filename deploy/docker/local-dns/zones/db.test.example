@@ -1,0 +1,8 @@
+; Copy to db.test (ignored by git), then restart: docker compose -f deploy/docker/docker-compose.yml --profile local-dns restart local-dns
+; One TXT line per claimed test domain: the name and value Landfall shows for the claim
+; (POST /o/<slug>/domains, or Settings → Domains).
+$ORIGIN test.
+@       3600 IN SOA ns.test. admin.test. 1 7200 3600 1209600 60
+@       3600 IN NS  ns.test.
+ns      3600 IN A   127.0.0.1
+_landfall-verification.landbright 60 IN TXT "landfall-domain-verification=<the token Landfall shows>"
