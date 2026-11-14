@@ -15,6 +15,7 @@ import {
   autoInstrumentationConfig,
   baseResourceAttributes,
   logRecordProcessorsFor,
+  prismaInstrumentationConfig,
   SERVICE_NAMESPACE,
 } from '../src/telemetry';
 
@@ -163,5 +164,13 @@ describe('telemetry.ts choices', () => {
     expect(autoInstrumentationConfig()).toEqual({
       '@opentelemetry/instrumentation-express': { ignoreLayersType: ['middleware'] },
     });
+  });
+
+  it('keeps Prisma operation, transaction and query spans, not its serialization ones', () => {
+    const { ignoreSpanTypes } = prismaInstrumentationConfig();
+    expect(ignoreSpanTypes).toContain('prisma:engine:serialize');
+    for (const kept of ['prisma:client:operation', 'prisma:client:transaction', 'prisma:engine:db_query', 'prisma:engine:query']) {
+      expect(ignoreSpanTypes).not.toContain(kept);
+    }
   });
 });

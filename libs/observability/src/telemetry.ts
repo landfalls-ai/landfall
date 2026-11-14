@@ -73,6 +73,23 @@ export function autoInstrumentationConfig(): {
 }
 
 /**
+ * Options for `PrismaInstrumentation`. Prisma's engine traces its own serialization and pool
+ * checkout as spans of their own: locally (background jobs, no traffic) that was five spans
+ * for every operation, about 17,000 in two minutes, and none of them is where a query's time
+ * goes. The operation, transaction and `db_query` spans (with the SQL) stay.
+ */
+export const PRISMA_IGNORED_SPAN_TYPES = [
+  'prisma:client:serialize',
+  'prisma:engine:serialize',
+  'prisma:engine:response_json_serialization',
+  'prisma:engine:connection',
+] as const;
+
+export function prismaInstrumentationConfig(): { ignoreSpanTypes: string[] } {
+  return { ignoreSpanTypes: [...PRISMA_IGNORED_SPAN_TYPES] };
+}
+
+/**
  * The log record processors for one `OTEL_LOGS_EXPORTER` value: one batching OTLP/HTTP
  * exporter to `${endpoint}/v1/logs` for `otlp`, none for `none`. Never `undefined` (see the
  * `logRecordProcessors` comment in `initTelemetry`).
@@ -192,7 +209,7 @@ export function initTelemetry(serviceName: string): void {
         getNodeAutoInstrumentations(autoInstrumentationConfig()),
         // One span per Prisma operation and per database query, under the request that
         // caused it, so a slow request's trace says which query was slow.
-        new PrismaInstrumentation(),
+        new PrismaInstrumentation(prismaInstrumentationConfig()),
       ],
       // The structured logger's records as OTel log records (`StructuredLogger.emit`), each
       // stamped with the active span's trace and span ids by the SDK. Always passed, even
