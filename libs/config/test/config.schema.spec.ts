@@ -68,6 +68,22 @@ describe('config.schema — hardening pass (issue #166)', () => {
     });
   });
 
+  describe('OTEL_LOGS_EXPORTER', () => {
+    // Unlike the SDK's own env default (otlp), an unset value means no log export: every
+    // deployed environment keeps exactly the stdout lines it had before the log bridge.
+    it("defaults to 'none'", () => {
+      expect(validate({ ...BASE_ENV }).OTEL_LOGS_EXPORTER).toBe('none');
+    });
+
+    it("accepts 'otlp'", () => {
+      expect(validate({ ...BASE_ENV, OTEL_LOGS_EXPORTER: 'otlp' }).OTEL_LOGS_EXPORTER).toBe('otlp');
+    });
+
+    it('rejects an unsupported value rather than silently exporting nothing', () => {
+      expect(() => validate({ ...BASE_ENV, OTEL_LOGS_EXPORTER: 'console' })).toThrow(/OTEL_LOGS_EXPORTER/);
+    });
+  });
+
   describe('OTEL_METRICS_EXPORTER', () => {
     it("defaults to 'none'", () => {
       const cfg = validate({ ...BASE_ENV });

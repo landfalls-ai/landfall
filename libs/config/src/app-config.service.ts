@@ -99,6 +99,11 @@ export class AppConfigService {
     return this.get('OTEL_METRICS_EXPORTER');
   }
 
+  /** Whether structured log records are also exported as OTel logs (`telemetry.ts`). */
+  get otelLogsExporter(): 'otlp' | 'none' {
+    return this.get('OTEL_LOGS_EXPORTER');
+  }
+
   /**
    * Hardening pass (issue #166). Deliberately optional — `core-api` and
    * `sandbox-worker` disagree on their own historical default (3001 vs 3005), so
