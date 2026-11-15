@@ -729,6 +729,17 @@ button.wr-severity-chip:focus-visible {
 .wr-sysline--accent {
   color: var(--ac);
 }
+/* A link outside Landfall on a system line (the opening alert's links, a linked
+   view): the reading colour and an underline, so it reads as something to open,
+   and long labels wrap instead of widening the feed. */
+.wr-sysline-link {
+  color: var(--t2);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.wr-sysline-link:hover {
+  color: var(--t1);
+}
 /* 2026-09-28 (room copy and declare): the declarer's description under the
    "declared this incident" line — what they wrote, in the reading colour. */
 .wr-sysline-detail {

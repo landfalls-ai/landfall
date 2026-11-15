@@ -6,6 +6,9 @@ import {
   Tracer,
 } from '@opentelemetry/api';
 import { validate } from '@landfall/config';
+// Types only: the instrumentation module itself loads with the SDK, lazily, in initTelemetry.
+import type { ExpressLayerType } from '@opentelemetry/instrumentation-express';
+import type { LogRecordProcessor } from '@opentelemetry/sdk-logs';
 
 let currentServiceName: string | undefined;
 let sdkRef: import('@opentelemetry/sdk-node').NodeSDK | undefined;
@@ -44,6 +47,61 @@ function readTelemetryConfig() {
 /** True when telemetry is explicitly disabled via `OTEL_SDK_DISABLED=true`. */
 function isDisabled(): boolean {
   return readTelemetryConfig().OTEL_SDK_DISABLED === 'true';
+}
+
+/** The `service.namespace` every Landfall service reports under. */
+export const SERVICE_NAMESPACE = 'landfall';
+
+/** The resource attributes Landfall itself sets; the env detector's are merged over them. */
+export function baseResourceAttributes(serviceName: string): Record<string, string> {
+  return { 'service.name': serviceName, 'service.namespace': SERVICE_NAMESPACE };
+}
+
+/**
+ * Options for `getNodeAutoInstrumentations`. Express middleware layers are not traced: every
+ * `app.use` (body parsers, helmet, CORS, the trace-context middleware) made a span on every
+ * request, about twenty per request locally (7,791 `jsonParser` spans for 370 requests), and
+ * none of them says anything the request span does not. Routers and request handlers are
+ * still traced, so `http.route` and the handler spans stay.
+ */
+export function autoInstrumentationConfig(): {
+  '@opentelemetry/instrumentation-express': { ignoreLayersType: ExpressLayerType[] };
+} {
+  return {
+    '@opentelemetry/instrumentation-express': { ignoreLayersType: ['middleware' as ExpressLayerType] },
+  };
+}
+
+/**
+ * Options for `PrismaInstrumentation`. Prisma's engine traces its own serialization and pool
+ * checkout as spans of their own: locally (background jobs, no traffic) that was five spans
+ * for every operation, about 17,000 in two minutes, and none of them is where a query's time
+ * goes. The operation, transaction and `db_query` spans (with the SQL) stay.
+ */
+export const PRISMA_IGNORED_SPAN_TYPES = [
+  'prisma:client:serialize',
+  'prisma:engine:serialize',
+  'prisma:engine:response_json_serialization',
+  'prisma:engine:connection',
+] as const;
+
+export function prismaInstrumentationConfig(): { ignoreSpanTypes: string[] } {
+  return { ignoreSpanTypes: [...PRISMA_IGNORED_SPAN_TYPES] };
+}
+
+/**
+ * The log record processors for one `OTEL_LOGS_EXPORTER` value: one batching OTLP/HTTP
+ * exporter to `${endpoint}/v1/logs` for `otlp`, none for `none`. Never `undefined` (see the
+ * `logRecordProcessors` comment in `initTelemetry`).
+ */
+export function logRecordProcessorsFor(exporter: 'otlp' | 'none', endpoint: string): LogRecordProcessor[] {
+  if (exporter !== 'otlp') return [];
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { BatchLogRecordProcessor } = require('@opentelemetry/sdk-logs') as typeof import('@opentelemetry/sdk-logs');
+  const { OTLPLogExporter } =
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    require('@opentelemetry/exporter-logs-otlp-http') as typeof import('@opentelemetry/exporter-logs-otlp-http');
+  return [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter({ url: `${endpoint.replace(/\/+$/, '')}/v1/logs` }) })];
 }
 
 /**
@@ -90,14 +148,14 @@ export function initTelemetry(serviceName: string): void {
     // SDK graph, and so the no-op path above stays dependency-free.
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { NodeSDK } = require('@opentelemetry/sdk-node') as typeof import('@opentelemetry/sdk-node');
+    const { PrismaInstrumentation } =
+      require('@prisma/instrumentation') as typeof import('@prisma/instrumentation');
     const { getNodeAutoInstrumentations } =
       require('@opentelemetry/auto-instrumentations-node') as typeof import('@opentelemetry/auto-instrumentations-node');
     const { OTLPTraceExporter } =
       require('@opentelemetry/exporter-trace-otlp-http') as typeof import('@opentelemetry/exporter-trace-otlp-http');
     const { resourceFromAttributes } =
       require('@opentelemetry/resources') as typeof import('@opentelemetry/resources');
-    const { ATTR_SERVICE_NAME } =
-      require('@opentelemetry/semantic-conventions') as typeof import('@opentelemetry/semantic-conventions');
     const {
       CompositePropagator,
       W3CTraceContextPropagator,
@@ -110,9 +168,13 @@ export function initTelemetry(serviceName: string): void {
     ).replace(/\/+$/, '');
 
     const sdk = new NodeSDK({
-      resource: resourceFromAttributes({
-        [ATTR_SERVICE_NAME]: serviceName,
-      }),
+      // `service.name` plus `service.namespace=landfall`, so a backend that holds several
+      // products' telemetry can tell Landfall's `core-api` from anyone else's without a rename
+      // (Landfall's own rules and dashboards key on `core-api`). This is the BASE resource:
+      // `NodeSDK` merges the env detector's resource over it (autoDetectResources defaults to
+      // true), so `OTEL_RESOURCE_ATTRIBUTES` (e.g. `deployment.environment=local`, or another
+      // `service.namespace`) is honoured and wins on a collision.
+      resource: resourceFromAttributes(baseResourceAttributes(serviceName)),
       // `OTEL_TRACES_EXPORTER=none` keeps the SDK RUNNING but stops it shipping
       // spans anywhere. That distinction matters: `OTEL_SDK_DISABLED=true` would
       // also stop the export, but it skips SDK startup entirely, so no span is
@@ -143,7 +205,17 @@ export function initTelemetry(serviceName: string): void {
           new W3CBaggagePropagator(),
         ],
       }),
-      instrumentations: [getNodeAutoInstrumentations()],
+      instrumentations: [
+        getNodeAutoInstrumentations(autoInstrumentationConfig()),
+        // One span per Prisma operation and per database query, under the request that
+        // caused it, so a slow request's trace says which query was slow.
+        new PrismaInstrumentation(prismaInstrumentationConfig()),
+      ],
+      // The structured logger's records as OTel log records (`StructuredLogger.emit`), each
+      // stamped with the active span's trace and span ids by the SDK. Always passed, even
+      // empty: left out, `NodeSDK` builds processors from `OTEL_LOGS_EXPORTER` itself, and its
+      // default there is `otlp`, so every environment would start exporting logs unasked.
+      logRecordProcessors: logRecordProcessorsFor(telemetryConfig.OTEL_LOGS_EXPORTER, endpoint),
     });
 
     // 20260824-otel-collector (T015, research.md R7): metric readers are deliberately NOT
@@ -163,10 +235,12 @@ export function initTelemetry(serviceName: string): void {
     sdkRef = sdk;
     const tracesOff = telemetryConfig.OTEL_TRACES_EXPORTER === 'none';
     const metricsOff = telemetryConfig.OTEL_METRICS_EXPORTER === 'none';
+    const logsOff = telemetryConfig.OTEL_LOGS_EXPORTER === 'none';
     diag.debug(
       `[telemetry] OpenTelemetry SDK started for ${serviceName} → ` +
         `traces=${tracesOff ? 'none (recording, not exported)' : `${endpoint}/v1/traces`}, ` +
-        `metrics=${metricsOff ? 'none' : telemetryConfig.OTEL_METRICS_EXPORTER}`,
+        `metrics=${metricsOff ? 'none' : telemetryConfig.OTEL_METRICS_EXPORTER}, ` +
+        `logs=${logsOff ? 'none (stdout only)' : `${endpoint}/v1/logs`}`,
     );
 
     registerShutdownHooks();

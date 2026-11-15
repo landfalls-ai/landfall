@@ -78,3 +78,6 @@ apps/edge/build/adapters/package-lock.json
 
 # Local screen recordings / demo captures — not source, not meant to be tracked.
 *.mp4
+
+# Local DNS records for test domains (deploy/docker/local-dns): per-laptop claim tokens
+deploy/docker/local-dns/zones/db.test

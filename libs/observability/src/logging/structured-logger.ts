@@ -1,5 +1,19 @@
 import { Injectable, LoggerService, LogLevel, Scope } from '@nestjs/common';
 import { trace } from '@opentelemetry/api';
+import { logs, SeverityNumber, type Logger as OtelLogger } from '@opentelemetry/api-logs';
+
+/** The instrumentation scope of every log record the structured logger emits. */
+export const OTEL_LOGGER_NAME = '@landfall/observability';
+
+/** Nest's levels → OTel severity (number and text). `log` is INFO; `verbose` is TRACE. */
+const OTEL_SEVERITY: Record<LogLevel, { number: SeverityNumber; text: string }> = {
+  verbose: { number: SeverityNumber.TRACE, text: 'TRACE' },
+  debug: { number: SeverityNumber.DEBUG, text: 'DEBUG' },
+  log: { number: SeverityNumber.INFO, text: 'INFO' },
+  warn: { number: SeverityNumber.WARN, text: 'WARN' },
+  error: { number: SeverityNumber.ERROR, text: 'ERROR' },
+  fatal: { number: SeverityNumber.FATAL, text: 'FATAL' },
+};
 
 /**
  * Shape of a single structured log line emitted by {@link StructuredLogger}.
@@ -85,6 +99,32 @@ export class StructuredLogger implements LoggerService {
     } else {
       process.stdout.write(`${line}\n`);
     }
+
+    this.emitOtel(level, record);
+  }
+
+  /**
+   * The same record as an OTel log record, through the global `LoggerProvider`. With no SDK,
+   * or with `OTEL_LOGS_EXPORTER=none` (the default), that provider has no processor and this
+   * is a no-op. The SDK stamps the ACTIVE span's trace and span ids on the record, so the
+   * backend joins it to the request's trace without parsing the line. Never throws: a log
+   * call must not fail because telemetry did.
+   */
+  private emitOtel(level: LogLevel, record: StructuredLogRecord): void {
+    try {
+      const severity = OTEL_SEVERITY[level] ?? OTEL_SEVERITY.log;
+      const attributes: Record<string, string> = {};
+      if (record.context) attributes['log.context'] = record.context;
+      if (record.details !== undefined) attributes['details'] = detailsText(record.details);
+      otelLogger().emit({
+        severityNumber: severity.number,
+        severityText: severity.text,
+        body: record.message,
+        attributes,
+      });
+    } catch {
+      // Telemetry is best-effort; the stdout line above is the record of truth.
+    }
   }
 
   private stringifyMessage(message: unknown): string {
@@ -99,6 +139,22 @@ export class StructuredLogger implements LoggerService {
     } catch {
       return String(message);
     }
+  }
+}
+
+/** The structured logger's OTel logger, looked up per call so a provider registered after
+ * the first log line (the SDK starts in `bootstrap()`) is used from then on. */
+function otelLogger(): OtelLogger {
+  return logs.getLogger(OTEL_LOGGER_NAME);
+}
+
+/** `details` as one string attribute: a string as it is, anything else as JSON. */
+function detailsText(details: unknown): string {
+  if (typeof details === 'string') return details;
+  try {
+    return JSON.stringify(details) ?? String(details);
+  } catch {
+    return String(details);
   }
 }
 

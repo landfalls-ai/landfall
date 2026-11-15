@@ -17,6 +17,7 @@ import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   AppendEventSchema,
   CANVAS_LAYOUT_EVENT_PAYLOAD_SCHEMAS,
+  EXTERNAL_VIEW_EVENT_PAYLOAD_SCHEMAS,
   CreateIncidentSchema,
   isAgentOnlyEventType,
   isHumanOnlyEventType,
@@ -353,6 +354,9 @@ const EVENT_PAYLOAD_SCHEMAS: Record<string, (typeof ROOM_EVENT_PAYLOAD_SCHEMAS)[
   ...CANVAS_LAYOUT_EVENT_PAYLOAD_SCHEMAS,
   ...REMEDIATION_APPLIED_EVENT_PAYLOAD_SCHEMAS,
   'severity.changed': SeverityChangedPayloadSchema,
+  // A link from the room to a view of the incident elsewhere (`external.view.linked`): a
+  // non-http(s) URL or an empty label is a 400 here, never a row every viewer has to skip.
+  ...EXTERNAL_VIEW_EVENT_PAYLOAD_SCHEMAS,
 };
 
 /**

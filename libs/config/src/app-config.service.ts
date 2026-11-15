@@ -99,6 +99,11 @@ export class AppConfigService {
     return this.get('OTEL_METRICS_EXPORTER');
   }
 
+  /** Whether structured log records are also exported as OTel logs (`telemetry.ts`). */
+  get otelLogsExporter(): 'otlp' | 'none' {
+    return this.get('OTEL_LOGS_EXPORTER');
+  }
+
   /**
    * Hardening pass (issue #166). Deliberately optional — `core-api` and
    * `sandbox-worker` disagree on their own historical default (3001 vs 3005), so
@@ -693,6 +698,20 @@ export class AppConfigService {
       allowInsecureHttp: this.nodeEnv === 'production' ? false : requested,
     };
   }
+  /**
+   * The DNS servers domain-claim verification asks instead of the system resolver
+   * (`DOMAIN_CLAIM_DNS_SERVERS`), or `[]` for the system resolver. Always `[]` in
+   * production, here and nowhere else: verification is what proves an organization owns a
+   * domain, and a resolver of the operator's choosing could prove any.
+   */
+  get domainClaimDnsServers(): string[] {
+    if (this.nodeEnv === 'production') return [];
+    return (this.get('DOMAIN_CLAIM_DNS_SERVERS') ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
 
   /**
    * specs/106-url-ssrf-boundary (epic #331) — the integrations boundary's own

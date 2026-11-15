@@ -12,13 +12,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { AppConfigService } from '@landfall/config';
-import {
-  safeFetch,
-  SafeFetchError,
-  SIZE_CAPS,
-  type DiscoveredMetadata,
-} from '@landfall/tenant-idp';
+import { SafeFetchError, type DiscoveredMetadata } from '@landfall/tenant-idp';
 import { loadOpenIdClient } from './openid-client.loader';
+import { providerFetch } from './provider-fetch-policy';
 
 /** Everything the callback needs to verify an assertion for ONE organization. */
 export interface ProviderContext {
@@ -157,33 +153,14 @@ export class OidcClientFactory {
     };
   }
 
-  /** `safe-fetch`, adapted to the `fetch` signature `openid-client` expects. */
+  /** `safe-fetch`, in the `fetch` shape `openid-client` expects; a refusal is logged, then thrown. */
   private async guardedFetch(
     input: string | URL | Request,
     init: RequestInit | undefined,
     allowInsecureHttp: boolean,
   ): Promise<Response> {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const method = ((init?.method ?? 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET') as
-      | 'GET'
-      | 'POST';
-
-    const headers: Record<string, string> = {};
-    const raw = init?.headers;
-    if (raw instanceof Headers) raw.forEach((v, k) => (headers[k] = v));
-    else if (Array.isArray(raw)) for (const [k, v] of raw) headers[k] = v;
-    else if (raw) Object.assign(headers, raw);
-
     try {
-      const result = await safeFetch(url, {
-        method,
-        headers,
-        body: typeof init?.body === 'string' ? init.body : undefined,
-        allowInsecureHttp,
-        maxBytes: SIZE_CAPS.jwks,
-        timeoutMs: 5_000,
-      });
-      return new Response(result.body, { status: result.status, headers: result.headers });
+      return await providerFetch(allowInsecureHttp)(input, init);
     } catch (error) {
       if (error instanceof SafeFetchError) {
         this.logger.warn(`provider fetch refused (${error.reason}): ${error.message}`);

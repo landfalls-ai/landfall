@@ -94,6 +94,12 @@ export const configSchema = z.object({
    *  try/catch — so widening this enum is not optional polish, it is what stops the env change
    *  from crashing core-api's boot. */
   OTEL_METRICS_EXPORTER: z.enum(['otlp', 'none', 'otlp,prometheus']).default('none'),
+  /** Whether the structured logger's records also leave the process as OTel log records
+   *  (`${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/logs`), each carrying the active span's trace id.
+   *  `'none'` (the default) changes nothing: the JSON lines on stdout stay as they were, and
+   *  `telemetry.ts` passes an EMPTY `logRecordProcessors` so the SDK does not fall back to its
+   *  own env default (which is `otlp`, not `none`). */
+  OTEL_LOGS_EXPORTER: z.enum(['otlp', 'none']).default('none'),
 
   /** Hardening pass (issue #166): each of the four services' own `main.ts` reads
    *  this raw, each with its own historical default (core-api 3001, sandbox-worker
@@ -556,6 +562,13 @@ export const configSchema = z.object({
    *  clamp lives in the config service, NOT at the call sites, so there is
    *  exactly one place it can be got wrong. */
   TENANT_IDP_ALLOW_INSECURE: z.string().default('false'),
+  /** LOCAL DEVELOPMENT ONLY. Comma-separated DNS servers (`host` or `host:port`) that
+   *  domain-claim verification asks for its `_landfall-verification.<domain>` TXT record,
+   *  instead of the system resolver: a laptop's own test domain (e.g. a local identity
+   *  provider's `*.test` users) has no public DNS to put the record in. Ignored whenever
+   *  NODE_ENV=production (the clamp is in AppConfigService): a resolver the operator points
+   *  at could prove any domain. */
+  DOMAIN_CLAIM_DNS_SERVERS: z.string().default(''),
 
   // ── specs/106-url-ssrf-boundary (epic #331): the integrations-boundary address
   // policy ────────────────────────────────────────────────────────────────────

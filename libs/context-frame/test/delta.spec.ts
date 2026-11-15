@@ -154,6 +154,15 @@ describe('classifyEvent — the war-room-chat-context vocabulary is listed, neve
     expect(KNOWN_ROUTINE_TYPES.has(type)).toBe(false);
   });
 
+  it('external.view.linked is substantive, and its summary is the label and the URL', () => {
+    expect(SUBSTANTIVE_EVENT_TYPES.has('external.view.linked')).toBe(true);
+    expect(KNOWN_ROUTINE_TYPES.has('external.view.linked')).toBe(false);
+    const linked = othersEvent(1, 'external.view.linked', { label: 'Error patterns', url: 'https://obs.example.com/v/1' });
+    expect(classifyEvent(linked, viewer, new Set(), { viewerNames: ['jhonny'] })).toBe('substantive');
+    const delta = buildDelta([linked], viewer, 0, 1, { viewerNames: ['jhonny'] });
+    expect(delta.items[0]).toMatchObject({ type: 'external.view.linked', summary: 'Error patterns https://obs.example.com/v/1' });
+  });
+
   it('the two sets never overlap', () => {
     expect([...KNOWN_ROUTINE_TYPES].filter((t) => SUBSTANTIVE_EVENT_TYPES.has(t))).toEqual([]);
   });

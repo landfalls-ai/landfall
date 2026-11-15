@@ -54,6 +54,7 @@ export * from './dto/canvas-layout-event';
 // Suggest-only remediation: the record that a person applied a suggestion
 // outside Landfall, for Beacon's suggestions and any agent's alike.
 export * from './dto/remediation-applied-event';
+export * from './dto/external-view-event';
 // Kubernetes cluster agent (specs/20261003-020000-k8s-cluster-agent): cluster.involved /
 // cluster.uninvolved and the involvement fold.
 export * from './dto/cluster-events';

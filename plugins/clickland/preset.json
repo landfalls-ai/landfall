@@ -1,0 +1,29 @@
+{
+  "name": "clickland",
+  "description": "Clickland (observability on ClickHouse) as a telemetry source for every room: its read-only MCP tools, and its Landfall Source Protocol face. Uses only Landfall's generic mcp-server and remote-source integrations.",
+  "connections": [
+    {
+      "integration": "mcp-server",
+      "connectionId": "clickland-mcp",
+      "label": "Clickland",
+      "config": {
+        "url": "${CLICKLAND_URL:-http://127.0.0.1:4710}/api/mcp",
+        "bearerToken": "${CLICKLAND_API_KEY}",
+        "label": "Clickland"
+      },
+      "note": "Only tools Clickland annotates readOnlyHint=true are offered (search_logs, search_traces, histogram, count, get_trace, list_services, query_metric, list_metrics, event_patterns, list_alerts, search_knowledge, list_dashboards, get_view)."
+    },
+    {
+      "integration": "remote-source",
+      "connectionId": "clickland",
+      "label": "Clickland",
+      "config": {
+        "baseUrl": "${CLICKLAND_URL:-http://127.0.0.1:4710}",
+        "transport": "http",
+        "bearerToken": "${CLICKLAND_API_KEY}"
+      },
+      "optional": true,
+      "note": "The Source Protocol face (/v1/*): charts and log panels drawn by Landfall's own widgets, and the connection a Clickland alert names when it posts a SourceTriggerPayload to /triggers."
+    }
+  ]
+}

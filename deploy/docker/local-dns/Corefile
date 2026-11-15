@@ -1,0 +1,7 @@
+# Answers only for the `test.` zone (RFC 2606: never a real domain), from zones/db.test.
+# Anything else is refused, so this can never shadow a real domain.
+test:53 {
+    file /zones/db.test
+    errors
+    log
+}

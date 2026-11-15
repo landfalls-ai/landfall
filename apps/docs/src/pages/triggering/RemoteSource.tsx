@@ -140,7 +140,11 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
   "dedupKey": "checkout-p99-2026-09-06",
   "summary": "p99 latency on /checkout has been above 2s for 5 minutes",
   "url": "https://alerts.example.internal/checkout-p99",
-  "kind": "trigger"
+  "kind": "trigger",
+  "links": [
+    { "label": "Error patterns, last hour", "url": "https://observability.example.internal/views/v_42" },
+    { "label": "Checkout runbook", "url": "https://wiki.example.internal/runbooks/checkout", "kind": "runbook" }
+  ]
 }`}
         </CodeBlock>
 
@@ -194,6 +198,17 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
                 <td className="mono">kind</td>
                 <td><span className="mono">"trigger"</span> (default) or <span className="mono">"recovery"</span>; see <a href="#repeats">Repeats and recovery</a>.</td>
               </tr>
+              <tr>
+                <td className="mono">links</td>
+                <td>
+                  Up to 10 <span className="mono">{'{ label, url, kind? }'}</span> links shown on the room's timeline with the
+                  alert that opened it, each opening in a new tab: a view of the evidence in your own product, a dashboard, a
+                  runbook. <span className="mono">kind</span> is <span className="mono">runbook</span>,{' '}
+                  <span className="mono">dashboard</span>, <span className="mono">alert</span> or{' '}
+                  <span className="mono">link</span> (the default); a <span className="mono">runbook</span> is read when the
+                  investigation starts. Only http(s) URLs are kept. Optional.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -242,6 +257,25 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
           same key opens a new room. The full model is on{' '}
           <a href="/architecture/integrations#open-attach-record">Integrations architecture</a>.
         </p>
+
+        <h2 id="link-a-view">Link a view to an open room</h2>
+        <p>
+          A view of the evidence that exists only after the room opened (a search your service ran for it, a trace
+          it found) can be linked to the room later. Post an <span className="mono">external.view.linked</span> event
+          with an <a href="/administration#api-keys">API key</a>; the room shows it as a line that opens the view in
+          a new tab. Landfall never embeds the page. <span className="mono">url</span> must be http(s),{' '}
+          <span className="mono">label</span> is up to 120 characters, and <span className="mono">source</span>{' '}
+          (where the view lives) is optional. <span className="mono">expectedSeq</span> is the room's next sequence
+          number (the last event's <span className="mono">seq</span> plus one, from{' '}
+          <span className="mono">GET …/events?limit=1</span>); a 409 means someone wrote first, so read it again and
+          retry. Agents in the room see the label and the URL in their catch-up.
+        </p>
+        <CodeBlock title="Terminal">
+          {`curl -X POST "$LANDFALL_API/o/$ORG/incidents/$INCIDENT_ID/events" \\
+  -H "Authorization: Bearer lf_key_…" -H 'Content-Type: application/json' \\
+  -d '{"type":"external.view.linked","expectedSeq":'"$NEXT_SEQ"',
+       "payload":{"label":"Error patterns, last hour","url":"https://observability.example.internal/views/v_42","source":"Observability"}}'`}
+        </CodeBlock>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <div className="table-wrap">

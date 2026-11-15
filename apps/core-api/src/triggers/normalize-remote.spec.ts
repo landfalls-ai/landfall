@@ -115,6 +115,46 @@ describe('normalizeRemoteSource', () => {
     expect(() => normalizeRemoteSource(body({ kind: 'no-data' }))).toThrow(/kind/);
     expect(() => normalizeRemoteSource(body({ url: 'not a url' }))).toThrow(/url/);
   });
+
+  // Additive in v1: a service that sends no links gets exactly what it got before.
+  it('carries no links when the service sends none', () => {
+    expect(normalized.links).toBeUndefined();
+    expect(normalizeRemoteSource(body({ links: [] })).links).toBeUndefined();
+  });
+
+  it('carries the service’s links: a missing kind is a plain link, a stated kind is kept', () => {
+    const n = normalizeRemoteSource(
+      body({
+        links: [
+          { label: 'Error patterns', url: 'https://obs.example.com/views/v_1' },
+          { label: 'Runbook', url: 'https://wiki.example.com/runbooks/checkout', kind: 'runbook' },
+        ],
+      }),
+    );
+    expect(n.links).toEqual([
+      { kind: 'link', label: 'Error patterns', url: 'https://obs.example.com/views/v_1' },
+      { kind: 'runbook', label: 'Runbook', url: 'https://wiki.example.com/runbooks/checkout' },
+    ]);
+  });
+
+  it('drops a link that is not http(s) and a repeated URL, and refuses a malformed one', () => {
+    const n = normalizeRemoteSource(
+      body({
+        links: [
+          { label: 'A', url: 'https://obs.example.com/a' },
+          { label: 'A again', url: 'https://obs.example.com/a' },
+          { label: 'Script', url: 'javascript:alert(1)' },
+        ],
+      }),
+    );
+    expect(n.links).toEqual([{ kind: 'link', label: 'A', url: 'https://obs.example.com/a' }]);
+    expect(() => normalizeRemoteSource(body({ links: [{ url: 'https://x.example.com' }] }))).toThrow(/links\.0\.label/);
+    expect(() => normalizeRemoteSource(body({ links: [{ label: 'x', url: 'https://x.example.com', kind: 'video' }] }))).toThrow(
+      /links\.0\.kind/,
+    );
+    const eleven = Array.from({ length: 11 }, (_, i) => ({ label: `L${i}`, url: `https://x.example.com/${i}` }));
+    expect(() => normalizeRemoteSource(body({ links: eleven }))).toThrow(/links/);
+  });
 });
 
 describe('resolveTrigger for a remote source', () => {

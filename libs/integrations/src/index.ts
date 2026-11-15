@@ -79,3 +79,5 @@ export * from './plain-http-private';
 export * from './oncall-types';
 export * from './oncall-provider';
 export * from './capability-ports';
+// Connections from a preset file (`tools/apply-integration-preset.ts`, `plugins/*/preset.json`).
+export * from './integration-preset';

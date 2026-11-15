@@ -51,7 +51,7 @@ pnpm + Nx monorepo · NestJS 11 (TypeScript, Node 22) · React + Vite · Postgre
 ```bash
 pnpm install
 cp .env.example .env
-pnpm dev:up                    # start local deps (postgres, valkey, nats, keycloak, openfga, mailhog, stripe-mock)
+pnpm dev:up                    # start local deps (postgres, valkey, nats, openfga, localstack, mailhog, stripe-mock, …)
 pnpm nx run persistence:db:generate   # generate the Prisma client
 pnpm nx serve core-api         # run a service (or: pnpm serve for all)
 ```
@@ -65,7 +65,12 @@ curl localhost:3001/health/ready
 curl localhost:3001/            # -> {"service":"core-api","status":"ok","env":"development"}
 ```
 
-Local dependency endpoints: Keycloak `:8080`, OpenFGA `:8081`, MailHog UI `:8025`, stripe-mock `:12111`.
+Local dependency endpoints: OpenFGA `:8081`, MailHog UI `:8025`, stripe-mock `:12111`.
+
+Locally an organization signs in through Landbright, the land family's identity provider, and core-api's traces,
+metrics and logs go to Clickland, its observability store; Keycloak is off (`KEYCLOAK_URL=disabled`, its compose
+service behind the `keycloak` profile), as on `dev` in AWS. Both, and the Clickland connection for rooms, are in
+[docs/integrations/land-family-local.md](docs/integrations/land-family-local.md).
 
 ## Add a new service
 
@@ -100,7 +105,9 @@ command above. **`e2e` does not run in CI** — it's local/manual only, per the 
 on GitHub's 2,000-minute/month free-tier Actions budget and a headless-browser run doesn't buy enough
 signal over `verify` to justify its cost there.
 
-To run the local observability stack (OTel Collector + Tempo + Prometheus + Grafana on `:3300`):
+Telemetry goes to Clickland locally (see above): run core-api with `OTEL_LOGS_EXPORTER=otlp` to send its logs
+too. The older local stack (OTel Collector + Tempo + Prometheus + Grafana on `:3300`) is still there, and AWS uses
+its config files; it listens on `:4318` as Clickland's collector does, so run it only when Clickland is not running:
 
 ```bash
 docker compose -f deploy/docker/docker-compose.yml --profile observability up -d
