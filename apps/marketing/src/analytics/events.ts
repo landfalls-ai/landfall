@@ -54,12 +54,17 @@ export type DemoStep = 'localstack' | 'agent';
  * - Phone menu: `menu_signup`, `menu_signin`, and `cli_repo` (its GitHub link,
  *   the CLI repository). The menu used to reuse `nav_signup`, so a phone
  *   signup and a desktop one could not be told apart.
- * - Hero: `hero_primary`, `hero_walkthrough`.
+ * - Hero: `hero_primary`, `hero_walkthrough`, `hero_docs` ("Read the docs",
+ *   which replaced the sign-up button on 2026-11-25).
  * - Shared context section: `mid_cta`.
  * - Harness section: `byoa_quickstart`, `byoa_github` ("Read the source"),
  *   `byoa_docs` ("Read what Landfall is", moved here from the hero).
  * - Manager section: `status_connector`.
- * - Final CTA: `footer_cta`, `footer_walkthrough`.
+ * - Final CTA: `footer_cta`, `footer_walkthrough`, `footer_docs`.
+ *
+ * Since 2026-11-25 the page links to no sign-up or sign-in: the `*_signup`,
+ * `*_signin`, `hero_primary`, `mid_cta` and `footer_cta` ids are kept so past
+ * events still type-check, but nothing on the page emits them.
  * - Footer: `footer_github`, `footer_contact`.
  *
  * `hero_secondary` and `hero_docs` went with their hero buttons on
@@ -74,6 +79,7 @@ export type CtaId =
   | 'menu_signin'
   | 'cli_repo'
   | 'hero_primary'
+  | 'hero_docs'
   | 'hero_walkthrough'
   | 'mid_cta'
   | 'byoa_quickstart'
@@ -81,6 +87,7 @@ export type CtaId =
   | 'byoa_docs'
   | 'status_connector'
   | 'footer_cta'
+  | 'footer_docs'
   | 'footer_walkthrough'
   | 'footer_github'
   | 'footer_contact';

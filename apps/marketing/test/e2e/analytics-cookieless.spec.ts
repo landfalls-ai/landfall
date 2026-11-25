@@ -39,15 +39,15 @@ test.describe('marketing — cookieless posture', () => {
     expect(cookieString).toBe('');
   });
 
-  test('the "Create your organization" CTA carries an lf_v param but leaves no trace on this page', async ({
+  test('the "Read the docs" CTA leaves no trace on this page', async ({
     page,
   }) => {
     await page.goto('/');
-    const cta = page.locator('a', { hasText: 'Create your organization' }).first();
+    const cta = page.locator('a', { hasText: 'Read the docs' }).first();
     const href = await cta.getAttribute('href');
     // Analytics is unconfigured in this build (no VITE_POSTHOG_KEY), so
     // decorateCtaHref has nothing to append — the href points straight at
-    // the app, and still nothing is written to the device.
+    // the docs, and still nothing is written to the device.
     expect(href).toBeTruthy();
 
     const storageCounts = await page.evaluate(() => ({

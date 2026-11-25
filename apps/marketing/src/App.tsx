@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Brand, LinkButton, Card } from './ds';
 import {
-  APP_URL,
   DOCS_URL,
   CLI_REPO_URL,
   CONTACT_EMAIL,
@@ -12,7 +11,7 @@ import {
   QUICKSTART_URL,
   MANAGER_CONNECTOR_URL,
 } from './config';
-import { withSearchParam, walkthroughMailto } from './links';
+import { walkthroughMailto } from './links';
 import {
   track,
   decorateCtaHref,
@@ -65,15 +64,6 @@ export const SECTION_OBSERVER_OPTIONS: IntersectionObserverInit = {
   rootMargin: '-45% 0px -45% 0px',
   threshold: 0,
 };
-
-/**
- * `APP_URL?start=create` carries the visitor's intent across the CTA so
- * `OnboardingFlow` can skip straight past the "which organization?" picker
- * into account creation. Every "Create your organization" CTA uses this;
- * "Sign in" keeps linking to bare `APP_URL`. Built with the URL API so it
- * composes with `decorateCtaHref`'s own query parameters in any order.
- */
-const CREATE_ORG_URL = withSearchParam(APP_URL, 'start', 'create');
 
 const STAGES = [
   {
@@ -231,9 +221,6 @@ export function App(): React.ReactElement {
   useEffect(() => {
     setVisit({ ready: true, campaign: parseUtmParams(window.location.search) });
   }, []);
-  /** A link into the app: the visit id and the campaign tags. */
-  const appHref = (href: string): string =>
-    visit.ready ? decorateCtaHref(href, { campaign: visit.campaign }) : href;
   /** A link to the docs: the campaign tags only (the docs never adopt `lf_v`). */
   const docsHref = (href: string): string =>
     visit.ready ? decorateCtaHref(href, { campaign: visit.campaign, visitId: false }) : href;
@@ -298,23 +285,6 @@ export function App(): React.ReactElement {
             <a href={docsHref(DOCS_URL)} onClick={() => onCtaClick('nav_docs')}>
               Docs
             </a>
-            <LinkButton
-              href={appHref(APP_URL)}
-              variant="outline"
-              small
-              onClick={() => onCtaClick('nav_signin')}
-            >
-              Sign in
-            </LinkButton>
-            <LinkButton
-              href={appHref(CREATE_ORG_URL)}
-              variant="primary"
-              small
-              onClick={() => onCtaClick('nav_signup')}
-            >
-              <span className="lf-label-long">Create your organization</span>
-              <span className="lf-label-short">Sign up</span>
-            </LinkButton>
             <button
               ref={toggleRef}
               type="button"
@@ -346,15 +316,6 @@ export function App(): React.ReactElement {
               </a>
               <a href="#status" onClick={() => setMenuOpen(false)}>
                 For managers
-              </a>
-            </nav>
-            <h4>The app</h4>
-            <nav aria-label="The app">
-              <a href={appHref(CREATE_ORG_URL)} onClick={() => onCtaClick('menu_signup')}>
-                Create your organization
-              </a>
-              <a href={appHref(APP_URL)} onClick={() => onCtaClick('menu_signin')}>
-                Sign in
               </a>
             </nav>
             <h4>Elsewhere</h4>
@@ -402,11 +363,11 @@ export function App(): React.ReactElement {
               </p>
               <div className="lf-hero-cta">
                 <LinkButton
-                  href={appHref(CREATE_ORG_URL)}
+                  href={docsHref(DOCS_URL)}
                   variant="primary"
-                  onClick={() => onCtaClick('hero_primary')}
+                  onClick={() => onCtaClick('hero_docs')}
                 >
-                  Create your organization
+                  Read the docs
                 </LinkButton>
                 <LinkButton
                   href={mailtoHref}
@@ -417,10 +378,6 @@ export function App(): React.ReactElement {
                 </LinkButton>
               </div>
               <p className="lf-hero-note">Or write to {CONTACT_EMAIL}</p>
-              <p className="lf-hero-note">
-                No credit card. Your first war room opens with a guided demo. Connecting your coding
-                agent takes a laptop.
-              </p>
             </div>
             <div className="lf-hero-visual">
               <img
@@ -608,15 +565,6 @@ export function App(): React.ReactElement {
                 <figcaption>{PRODUCT_SHOT_CAPTION}</figcaption>
               </figure>
             )}
-            <div className="lf-mid-cta">
-              <LinkButton
-                href={appHref(CREATE_ORG_URL)}
-                variant="primary"
-                onClick={() => onCtaClick('mid_cta')}
-              >
-                Create your organization
-              </LinkButton>
-            </div>
           </div>
         </section>
 
@@ -874,19 +822,19 @@ export function App(): React.ReactElement {
         {/* ---- Final CTA ---- */}
         <section className="lf-section lf-cta lf-scan" id="cta">
           <div className="lf-container lf-cta-inner">
-            <h2 className="lf-h2 lf-h2--onDark">Open your first war room.</h2>
+            <h2 className="lf-h2 lf-h2--onDark">See how a war room works.</h2>
             <p className="lf-lead lf-lead--onDark">
-              Create your organization and invite the people you are on call with. The landfall CLI
-              is open source, and an organization needs no credit card.
+              The docs walk through a room from the first alert to the post-mortem. The landfall CLI
+              is open source. To see it on your own incidents, book a walkthrough.
             </p>
             <div className="lf-hero-cta lf-hero-cta--center">
               <LinkButton
-                href={appHref(CREATE_ORG_URL)}
+                href={docsHref(DOCS_URL)}
                 variant="primary"
                 onDark
-                onClick={() => onCtaClick('footer_cta')}
+                onClick={() => onCtaClick('footer_docs')}
               >
-                Create your organization
+                Read the docs
               </LinkButton>
               <LinkButton
                 href={mailtoHref}
