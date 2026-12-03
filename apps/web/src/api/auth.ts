@@ -25,6 +25,21 @@ export async function register(
 }
 
 /**
+ * Sets the FIRST password on the caller's own, already-authenticated
+ * account (2026-10-10) — e.g. right after accepting an invitation, while the
+ * minted accept session is still in storage. Authenticated by that stored
+ * session (see `authHeaders()`), not by the email: this replaces the old
+ * `register()`-against-an-existing-email call, which a security fix closed
+ * because it trusted a bare email match rather than a session.
+ */
+export async function setInitialPassword(password: string): Promise<void> {
+  await fetchVoid(`${API_BASE}/auth/set-initial-password`, {
+    method: 'POST',
+    body: { password },
+  });
+}
+
+/**
  * Feature 045: `orgSlug` is optional. When supplied, the server re-resolves
  * that organization's branch and refuses if it does not offer password (with
  * the same body a wrong password produces), and the session it mints is pinned

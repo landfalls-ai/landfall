@@ -117,6 +117,30 @@ export class AuthService {
   }
 
   /**
+   * Sets the FIRST password on the caller's OWN account — the legitimate
+   * replacement for the "claim" branch `register()` used to allow until
+   * 2026-10-10 (see that method's header). The caller is identified by
+   * `userId`, resolved by the controller from an already-verified session
+   * token, not by a submitted email: holding that session is the proof of
+   * ownership `register()` never had.
+   *
+   * Scoped to "set", not "change": a password already on the account refuses
+   * with 409 rather than overwriting it, so this route can never become a
+   * silent change-password path for an account that already has one — that
+   * would need its own confirm-current-password flow, which this is not.
+   */
+  async setInitialPassword(userId: string, password: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('Invalid session');
+    if (user.passwordHash) {
+      throw new ConflictException('This account already has a password');
+    }
+
+    const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+  }
+
+  /**
    * Verifies email + password and issues a session. Always returns the same
    * generic failure for "unknown email", "no password set" (e.g. a
    * magic-link-only account), and "wrong password" — never confirms or denies

@@ -59,13 +59,16 @@ describe('invitations (US3) integration', () => {
     // specs/20261017-oncall-contact-details (S1): the org just joined, for the contact step.
     expect(accept.body.organizationSlug).toBe(slug);
 
-    // The guided step's backend contract: registering with the invited email
-    // sets a password on the existing password-less account rather than
-    // conflicting.
+    // The guided step's backend contract (2026-10-10): the accept session
+    // itself — not a bare email match — proves ownership for setting the
+    // invitee's first password. `POST /auth/register` with the invited email
+    // now refuses (409, account-takeover fix); `set-initial-password`,
+    // authenticated by the session `accept` just minted, is the replacement.
     await request(server)
-      .post('/auth/register')
-      .send({ email, password: 'a-long-enough-password' })
-      .expect(201);
+      .post('/auth/set-initial-password')
+      .set('Authorization', `Bearer ${accept.body.accessToken}`)
+      .send({ password: 'a-long-enough-password' })
+      .expect(204);
 
     // The invitation is now reflected as accepted for the tenant.
     const list = await request(server)

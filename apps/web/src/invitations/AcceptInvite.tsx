@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   acceptInvitation,
-  register,
+  setInitialPassword,
   setSession,
   type AcceptInvitationResponse,
 } from '../api';
@@ -116,11 +116,14 @@ export function AcceptInvite(): React.ReactElement {
     setPasswordError(null);
     setPasswordStep('saving');
     try {
-      // Registering with the invited email sets the password on the existing
-      // password-less account (the register path allows exactly that case).
-      // The accept flow's own token stays in place: it is pinned to the
-      // inviting organization, which is where "Open your organization" lands.
-      await register(result.user.email, password);
+      // 2026-10-10: `register()` used to allow this by "claiming" a password
+      // onto an existing passwordless row from a bare email match — closed as
+      // an account-takeover hole. `setInitialPassword` is authenticated by the
+      // session `acceptInvitation` just minted (already in storage via
+      // `setSession` above), which is the real proof of ownership. That
+      // session stays in place either way: it is pinned to the inviting
+      // organization, which is where "Open your organization" lands.
+      await setInitialPassword(password);
       setPasswordStep('done');
     } catch (err) {
       setPasswordError(err instanceof Error ? err.message : 'Could not set your password');
